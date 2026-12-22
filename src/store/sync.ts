@@ -228,14 +228,21 @@ export class SyncEngine {
 
   private async doPull(): Promise<void> {
     const remote = await this.store.list();
+    if (remote.length === 0 && Object.keys(this.files).length > 0) {
+      throw new Error('Depo boş görünüyor. Kartların bu cihazda duruyor; bağlantıyı Ayarlar’dan kontrol et.');
+    }
     let changed = false;
     const seen = new Set<string>();
-    for (const f of remote) {
-      seen.add(f.path);
-      if (this.files[f.path]?.sha === f.sha) continue;
-      const content = await this.store.read(f);
-      this.files[f.path] = { sha: f.sha, content };
-      changed = true;
+    for (const f of remote) seen.add(f.path);
+    // Değişenler altışar altışar iner: ilk açılışta yirmi küsur dosya sırayla beklenmesin
+    const stale = remote.filter((f) => this.files[f.path]?.sha !== f.sha);
+    for (let i = 0; i < stale.length; i += 6) {
+      await Promise.all(
+        stale.slice(i, i + 6).map(async (f) => {
+          this.files[f.path] = { sha: f.sha, content: await this.store.read(f) };
+          changed = true;
+        }),
+      );
     }
     for (const path of Object.keys(this.files)) {
       if (!seen.has(path)) {
@@ -249,8 +256,9 @@ export class SyncEngine {
     }
   }
 
-  /** Ayarlar'daki "önbelleği temizle" için */
+  /** Ayarlar'daki "önbelleği temizle" için. Depoya ulaşılamıyorsa dokunmaz: çevrimdışı kartsız kalınmasın. */
   async clearCache(): Promise<void> {
+    await this.store.list();
     this.files = {};
     this.parsed.clear();
     await this.kv.set(this.keyFiles, {});

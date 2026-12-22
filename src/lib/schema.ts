@@ -50,6 +50,30 @@ export const CardImageSchema = z.object({
 
 export type CardImage = z.infer<typeof CardImageSchema>;
 
+/** Kartın anlattığı olayın zamanı. Eksi yıllar MÖ'dür; aralıklarda `to` da vardır. */
+export const WhenSchema = z
+  .object({
+    from: z.number().int().min(-20000).max(2100),
+    to: z.number().int().min(-20000).max(2100).optional(),
+    /** Yıl kesin değilse ("yaklaşık") */
+    approx: z.boolean().optional(),
+  })
+  .refine((w) => w.to === undefined || w.to >= w.from, 'when.to, when.from yılından önce olamaz');
+
+export type When = z.infer<typeof WhenSchema>;
+
+/** Kartın anlattığı olayın yeri (Atlas'ta ve “Nerede?” oyununda kullanılır) */
+export const WhereSchema = z.object({
+  name: z.string().min(2),
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+});
+
+export type Where = z.infer<typeof WhereSchema>;
+
+/** 1: çoğu kişi bilir · 2: ilgilisi bilir · 3: şaşırtıcı, az bilinen */
+export const CardLevel = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+
 export const CardSchema = z
   .object({
     id: z.string().regex(/^[a-z]+(-[a-z]+)*-\d{4}$/, 'id biçimi: <alan>-0001'),
@@ -67,6 +91,11 @@ export const CardSchema = z
     /** Yalnızca "hangisi" kartlarında: 2–4 seçenek, cevap bunlardan biri */
     options: z.array(z.string()).min(2).max(4).optional(),
     image: CardImageSchema.optional(),
+    /** Kısa ad: Atlas'ta, zaman çizelgesinde ve oyunlarda görünür ("İstanbul’un fethi") */
+    label: z.string().min(2).max(48).optional(),
+    when: WhenSchema.optional(),
+    where: WhereSchema.optional(),
+    level: CardLevel.optional(),
     source: z
       .object({
         readingId: z.string().optional(),
@@ -135,10 +164,17 @@ export const ReadingSchema = z.object({
 
 export type Reading = z.infer<typeof ReadingSchema>;
 
+/** Oyunlar: yalnızca puan kaydedilir, FSRS'i etkilemez */
+export const GAMES = ['yakin-plan', 'zaman', 'nerede'] as const;
+export type Game = (typeof GAMES)[number];
+
 export const SETTING_KEYS = ['retention', 'newPerDay', 'weeklyReadingGoal'] as const;
 
 export const EventSchema = z.discriminatedUnion('type', [
   ReviewEventSchema,
+  /** Yanlış basılan notu geri alır: `eventId` numaralı tekrar yok sayılır (satır silinmez) */
+  z.object({ ...base, type: z.literal('tekrar-iptal'), eventId: z.string() }),
+  z.object({ ...base, type: z.literal('oyun'), game: z.enum(GAMES), score: z.number().min(0), max: z.number().positive() }),
   z.object({ ...base, type: z.literal('isaret'), cardId: z.string(), note: z.string() }),
   z.object({ ...base, type: z.literal('isaret-cozuldu'), cardId: z.string(), note: z.string().optional() }),
   z.object({ ...base, type: z.literal('askiya-al'), cardId: z.string() }),

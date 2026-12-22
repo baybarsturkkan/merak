@@ -12,12 +12,20 @@ Bilimsel bulgulara dayalı genel kültür uygulaması. Dayanak: “Genel Kültü
 - FSRS durumu dosyada tutulmaz; olaylardan her yüklemede yeniden hesaplanır (`src/lib/state.ts` → `derive`).
 - Tarayıcı veriye GitHub API ile erişir (`src/store/github.ts`, fine-grained token). `npm run dev` iken `veri/` klasörü bir Vite ara katmanıyla sunulur (`tools/veri-plugin.ts`), token gerekmez.
 
-Önemli dosyalar: `src/lib/schema.ts` (kart, olay ve rehber şeması), `src/lib/guide.ts` + `src/pages/Rehber.tsx` (Rehber bölümü), `src/lib/srs.ts` (FSRS, oturum kuyruğu, merak ağırlıklı seçim), `src/lib/stats.ts`, `src/store/sync.ts` (önbellek + gönderim kuyruğu), `src/pages/Calisma.tsx` (çalışma akışı), `src/components/CardImage.tsx` (kart görseli).
+Tasarım fikri: **bildiklerin bir gökyüzü.** Her kart bir yıldız; açısı alanı, merkeze uzaklığı çağı, parlaklığı o anki hatırlama olasılığıdır. Dil, İznik çinisi ile gök haritasının birleşimidir (kobalt, turkuaz, mercan; Alegreya + Hanken Grotesk).
+
+Önemli dosyalar:
+- `src/lib/schema.ts` (kart, olay, rehber şeması), `src/lib/state.ts` (olaylardan durum), `src/lib/srs.ts` (FSRS, `isDue`, `recallNow`, oturum kuyruğu, merak ve zorluğa göre yeni kart seçimi), `src/lib/stats.ts`, `src/lib/match.ts` (cevap karşılaştırma).
+- `src/lib/atlas.ts` (çağ ölçeği, gökyüzü yerleşimi, çağdaşlar), `src/lib/games.ts` (oyun kuralları), `src/lib/pair.ts` (karekodla cihaz bağlama), `src/lib/reminder.ts` (takvim hatırlatıcısı).
+- `src/store/sync.ts` (önbellek + gönderim kuyruğu).
+- `src/pages/Bugun.tsx` + `src/components/Sky.tsx` (ana sayfa, gökyüzü), `src/pages/Atlas.tsx` + `src/components/Globe.tsx` (küre, zaman yolculuğu), `src/pages/Oyun.tsx`, `src/pages/Calisma.tsx` (çalışma akışı), `src/pages/Rehber.tsx`, `src/components/Kunye.tsx` (kartın yılı, yeri, çağdaşları).
 
 ## Komutlar
 
 ```
-npm run dev       # yerel geliştirme (veri/ klasörüyle)
+npm run dev       # yerel geliştirme (veri/ klasörüyle; gerçek kayda yazar)
+npm run deneme    # aynı uygulama, verinin .deneme/ içindeki kopyasıyla (port 5174) — arayüz denerken BUNU kullan
+npm run dev:ag    # yerel ağa açar (telefondan bakmak için)
 npm test          # birim testleri
 npm run build     # tip kontrolü + üretim derlemesi
 npm run kontrol   # veri/kartlar ve veri/rehber şema ve yineleme denetimi — kart ya da rehber yazdıktan sonra ŞART
@@ -55,6 +63,10 @@ Claude Code komutları (`.claude/skills/`): `/kart-ekle`, `/okuma`, `/hangisi`, 
     "w": 960,
     "h": 640
   },
+  "label": "Tanzimat Fermanı",
+  "when": { "from": 1839 },
+  "where": { "name": "İstanbul", "lat": 41.01, "lon": 28.97 },
+  "level": 2,
   "createdAt": "2026-10-26T12:00:00.000Z",
   "createdBy": "claude"
 }
@@ -62,6 +74,11 @@ Claude Code komutları (`.claude/skills/`): `/kart-ekle`, `/okuma`, `/hangisi`, 
 
 - `type: "hangisi"` kartlarında `options` (2–4 seçenek) zorunlu ve `answer` bunlardan biri olmalı; `accept` kullanılmaz.
 - `image` isteğe bağlıdır; `src`, `page`, `credit`, `w`, `h` alanlarını elle yazma, `npm run gorsel -- "File:…"` çıktısından al. `show`: `cevap` (varsayılan, cevaptan sonra) ya da `soru` (tanıma kartı: görsel soruyla gelir, atıf cevaptan sonra açılır).
+- **Künye** (gökyüzü, Atlas ve oyunlar bunlarla çalışır; `accept` gibi isteğe bağlıdır ama her yeni karta yazılır):
+  - `label`: konunun 2–48 karakterlik adı (“Sputnik 1’in fırlatılışı”). Öğrenilmemiş kartta gösterilmez, cevabı içerebilir.
+  - `when`: `{ from, to?, approx? }`; MÖ yıllar eksi (MÖ 399 → `-399`). Olayın, eserin ya da kişinin en bilinen yılı. Zamansız kavramlara yazma.
+  - `where`: `{ name, lat, lon }`; konunun geçtiği gerçek yer. Yer bilgisi zorlama olacaksa yazma.
+  - `level`: 1 herkesin duyduğu, 2 meraklının bildiği, 3 şaşırtıcı ya da uzman işi. Uygulama, bilme oranına göre zorluğu kendisi ayarlar.
 - `id` = `<alan>-<4 hane>`; sıradaki kimliği `npm run ozet` ya da `npm run kontrol` gösterir. Kimlik **asla değişmez ve yeniden kullanılmaz** (tekrar geçmişi kimliğe bağlıdır).
 - Alanlar: `tarih, siyaset-toplum, bilim, teknoloji, sanat, edebiyat, muzik-sinema, cografya, felsefe, ekonomi`.
 - Dosya, 2 boşluk girintili bir JSON dizisidir; yeni kartlar dizinin sonuna eklenir.
@@ -72,7 +89,8 @@ Claude Code komutları (`.claude/skills/`): `/kart-ekle`, `/okuma`, `/hangisi`, 
 2. **Bağlam şart** (metin pasajlarında test etkisi daha büyük): `context` 1–3 cümle; durumu kurar ama cevabı söylemez. Tek kelimelik, bağlamsız ezber kartı yazma.
 3. **“Neden?” şart** (ayrıntılandırıcı sorgulama, kendine açıklama): `why` bilginin neden doğru ya da önemli olduğunu ve başka bir bilgiye bağlantısını anlatır. Cevabı yalnızca tekrarlamaz.
 4. **Merak uyandır.** Şaşırtıcı, bağlantı kuran, “bunu bilmiyordum” dedirten bilgileri seç. `npm run ozet`’teki merak tablosunda yüksek alanlara öncelik ver, ama genişlik için diğer alanları da ihmal etme.
-5. **Karıştırılanlar için “hangisi?”** (karma çalışma benzer kategorilerde işe yarar): benzer sanat akımları, yakın dönemler, benzer kavramlar.
+5. **Karıştırılanlar için “hangisi?”** (karma çalışma benzer kategorilerde işe yarar): benzer sanat akımları, yakın dönemler, benzer kavramlar. Mümkünse 3–4 seçenek yaz; iki seçenekte şansa tutturmak kolaydır. Doğru seçeneğin yeri karttan karta değişsin.
+   - **“Neden?” soruları da yaz**: her 6–8 karttan biri nedeni sorsun; cevap yine 60 karakteri aşmasın ve `accept`’te birkaç doğal söyleyiş bulunsun.
 6. **Doğruluk.** Yalnızca iyi bilinen, doğrulanabilir bilgiler. Emin değilsen WebSearch ile doğrula ya da yazma. Sayılarda “yaklaşık” kullan. Tartışmalı konularda tartışmalı olduğunu söyle ya da kartı yazma.
 7. **Okumadan kart:** her okumadan 2–3 kart; `source.readingId` okuma kimliğini, `source.ref` “Yazar, Eser”i taşır.
 8. Türkçe, doğal ve sade dil; tipografik tırnak “ ” kullan (JSON içinde " kaçırmak zorunda kalma).
@@ -98,4 +116,6 @@ Claude Code komutları (`.claude/skills/`): `/kart-ekle`, `/okuma`, `/hangisi`, 
 ## Kod değişikliklerinde
 
 - `npm test` ve `npm run build` geçmeli. Uygulama deposuna push GitHub Pages’i yeniden yayınlar.
-- Olay biçimini değiştirme; eski olaylar okunabilir kalmalı (yalnızca isteğe bağlı alan eklenebilir).
+- Var olan olay türlerinin biçimini değiştirme; eski olaylar okunabilir kalmalı. Yalnızca isteğe bağlı alan ya da yeni olay türü eklenebilir (eski sürüm tanımadığı türü atlar ve “okunamadı” diye sayar).
+- `oyun` olayları tekrar zamanlarını etkilemez; `tekrar-iptal` bir notu geri alır, eski satırı silmez.
+- Tekrarın zamanı gelip gelmediğini `isDue` ile sor; `fsrs.due <= now` yazma (tekrarlar gün bazlıdır).

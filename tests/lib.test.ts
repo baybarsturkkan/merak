@@ -6,12 +6,14 @@ import {
   makeScheduler,
   mulberry32,
   pickNewCards,
+  isDue,
+  recallNow,
   replay,
   requeue,
   State,
 } from '../src/lib/srs';
 import { matchAnswer, normalize } from '../src/lib/match';
-import { calibration, confidentErrors, forecast, streak, trueRetention } from '../src/lib/stats';
+import { calibration, confidentErrors, forecast, streak, trueRetention, typicalSeconds } from '../src/lib/stats';
 import { CardSchema, eventFilePath, parseEvents, slugDevice } from '../src/lib/schema';
 import { card, ev, review } from './helpers';
 
@@ -171,6 +173,67 @@ describe('oturum', () => {
   });
 });
 
+describe('vade, geri alma ve zorluk', () => {
+  // Yerel saatle kurulur: gün sınırı kullanıcının saatine göredir
+  const at = (day: number, h: number, m = 0) => new Date(2026, 9, day, h, m);
+
+  it('aralığı günlerle ölçülen kart, vadesi o gün akşama düşse de o gün sorulur', () => {
+    const d = derive(
+      [card('tarih-0001')],
+      [review('tarih-0001', at(1, 23).toISOString(), 4, { phase: 'ontest' })],
+    );
+    const due = d.states[0].fsrs.due;
+    const morning = new Date(due.getFullYear(), due.getMonth(), due.getDate(), 8);
+    const dayBefore = new Date(due.getFullYear(), due.getMonth(), due.getDate() - 1, 23, 59);
+    expect(due.getHours()).toBe(23);
+    expect(isDue(d.states[0], morning)).toBe(true);
+    expect(isDue(d.states[0], dayBefore)).toBe(false);
+  });
+
+  it('öğrenme adımındaki kart dakikasını bekler', () => {
+    const d = derive([card('tarih-0001')], [review('tarih-0001', at(1, 10).toISOString(), 3, { phase: 'ontest' })]);
+    expect(isDue(d.states[0], at(1, 10, 2))).toBe(false);
+    expect(isDue(d.states[0], at(1, 10, 30))).toBe(true);
+  });
+
+  it('iptal edilen not hiç verilmemiş sayılır', () => {
+    const wrong = review('tarih-0001', '2026-10-01T10:00:00Z', 1, { phase: 'ontest' });
+    const d = derive([card('tarih-0001')], [wrong, ev('tekrar-iptal', '2026-10-01T10:00:05Z', { eventId: wrong.id })]);
+    expect(d.states[0].isNew).toBe(true);
+    expect(d.reviews).toHaveLength(0);
+  });
+
+  it('hatırlama olasılığı zamanla düşer', () => {
+    const d = derive([card('tarih-0001')], [review('tarih-0001', '2026-10-01T10:00:00Z', 4, { phase: 'ontest' })]);
+    const at1 = recallNow(d.states[0], d.scheduler, new Date('2026-10-02T10:00:00Z'));
+    const at60 = recallNow(d.states[0], d.scheduler, new Date('2026-12-01T10:00:00Z'));
+    expect(at1).toBeGreaterThan(at60);
+    expect(at60).toBeGreaterThan(0);
+  });
+
+  it('tek bir düşük merak puanı alanı geri plana atmaz', () => {
+    const one = (id: string, curiosity: 1 | 3) => review(id, '2026-10-01T10:00:00Z', 3, { phase: 'ontest', curiosity });
+    const d = derive([card('tarih-0001'), card('sanat-0001')], [one('tarih-0001', 1), one('sanat-0001', 3)]);
+    expect(d.domainCuriosity.tarih).toBe(1);
+    const ratio = (d.domainInterest.sanat! / d.domainInterest.tarih!) ** 2;
+    expect(ratio).toBeGreaterThan(1);
+    expect(ratio).toBeLessThan(2);
+  });
+
+  it('kolay kartları zaten bilen kullanıcıya daha zor kartlar seçer', () => {
+    const cards = Array.from({ length: 90 }, (_, i) =>
+      card(`tarih-${String(i + 1).padStart(4, '0')}`, { level: ((i % 3) + 1) as 1 | 2 | 3 }),
+    );
+    const known = cards.filter((c) => c.level === 1).slice(0, 12).map((c) => review(c.id, '2026-10-01T10:00:00Z', 3, { phase: 'ontest' }));
+    const d = derive(cards, known);
+    expect(d.knownByLevel[1]).toBeGreaterThan(0.85);
+    const picked = pickNewCards(d.states.filter((s) => s.isNew), 30, {}, mulberry32(3), d.knownByLevel);
+    const n = (l: number) => picked.filter((s) => s.card.level === l).length;
+    expect(n(2)).toBeGreaterThan(n(1));
+    expect(n(2) + n(3)).toBeGreaterThan(20);
+  });
+});
+
 describe('cevap eşleştirme', () => {
   it('Türkçe büyük/küçük harf ve aksanları katlar', () => {
     expect(normalize('İSTANBUL')).toBe('istanbul');
@@ -196,6 +259,7 @@ describe('cevap eşleştirme', () => {
   it('sayı, Roma rakamı ve sıra sözcüğündeki farkı yakın saymaz', () => {
     expect(matchAnswer('29 Mayıs 1435', '29 Mayıs 1453')).toBe('farkli');
     expect(matchAnswer('MÖ 45', 'MÖ 44')).toBe('farkli');
+    expect(matchAnswer('29 Mart 1453', '29 Mayıs 1453', ['1453'])).toBe('farkli');
     expect(matchAnswer('1914–1919', '1914–1918')).toBe('farkli');
     expect(matchAnswer('III. Mehmed', 'II. Mehmed')).toBe('farkli');
     expect(matchAnswer('II. Dünya Savaşı', 'I. Dünya Savaşı')).toBe('farkli');
@@ -221,6 +285,21 @@ describe('istatistik', () => {
     const r = trueRetention(rs, new Date('2026-10-01T00:00:00Z'));
     expect(r.n).toBe(2);
     expect(r.rate).toBe(0.5);
+  });
+
+  it('kart o gün ilk kez görüldüyse birkaç dakika sonraki tekrar hatırlama sayılmaz', () => {
+    const rs = [
+      review('a', '2026-10-10T09:00:00Z', 1, { phase: 'ontest' }),
+      review('a', '2026-10-10T09:05:00Z', 3), // cevabı az önce okudu
+      review('a', '2026-10-12T09:00:00Z', 1),
+    ];
+    expect(trueRetention(rs, new Date('2026-10-01T00:00:00Z'))).toMatchObject({ n: 1, success: 0 });
+  });
+
+  it('süre tahmini kullanıcının kendi hızından gelir', () => {
+    expect(typicalSeconds([])).toEqual({ yeni: 60, tekrar: 25 });
+    const rs = [30, 35, 40, 45, 900].map((s, i) => review(`k${i}`, '2026-10-10T09:00:00Z', 3, { ms: s * 1000 }));
+    expect(typicalSeconds(rs).tekrar).toBe(40);
   });
 
   it('kalibrasyon güven düzeyine göre doğruluğu hesaplar', () => {

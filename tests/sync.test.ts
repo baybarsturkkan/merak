@@ -9,6 +9,8 @@ class FakeGitHub {
   files = new Map<string, { sha: string; content: string }>();
   calls: string[] = [];
   token = 'gizli';
+  /** Token'ın depoya erişimi kaldırılmış: GitHub 404 döner */
+  hidden = false;
   private n = 0;
 
   put(path: string, content: string) {
@@ -23,6 +25,7 @@ class FakeGitHub {
     const auth = (init?.headers as Record<string, string>)?.Authorization;
     if (auth !== `Bearer ${this.token}`) return json(401, { message: 'Bad credentials' });
 
+    if (this.hidden) return json(404, { message: 'Not Found' });
     if (p === '') return json(200, { default_branch: 'main', private: true, permissions: { push: true } });
     if (p.startsWith('/git/trees/')) {
       return json(200, { tree: [...this.files].map(([path, f]) => ({ path, type: 'blob', sha: f.sha })) });
@@ -223,5 +226,30 @@ describe('GitHub senkronu', () => {
     await engine.sync();
     expect(engine.status.state).toBe('hata');
     expect(engine.status.message).toMatch(/Token/);
+  });
+
+  it('depoya erişim kalkınca önbellekteki kartlar silinmez, hata gösterilir', async () => {
+    gh.put('kartlar/tarih.json', JSON.stringify([card('tarih-0001')]));
+    const engine = new SyncEngine(new GithubStore({ repo: 'ben/veri', token: 'gizli', branch: 'main' }, gh.fetch), 'telefon', memoryKV());
+    await engine.init();
+    await engine.sync();
+    expect(engine.snapshot().cards).toHaveLength(1);
+    gh.hidden = true;
+    await engine.sync();
+    expect(engine.status.state).toBe('hata');
+    expect(engine.snapshot().cards).toHaveLength(1);
+    await expect(engine.clearCache()).rejects.toThrow();
+    expect(engine.snapshot().cards).toHaveLength(1);
+  });
+
+  it('depo boş görünürse var olan kartlar korunur', async () => {
+    gh.put('kartlar/tarih.json', JSON.stringify([card('tarih-0001')]));
+    const engine = new SyncEngine(new GithubStore({ repo: 'ben/veri', token: 'gizli' }, gh.fetch), 'telefon', memoryKV());
+    await engine.init();
+    await engine.sync();
+    gh.files.clear();
+    await engine.sync();
+    expect(engine.status.state).toBe('hata');
+    expect(engine.snapshot().cards).toHaveLength(1);
   });
 });

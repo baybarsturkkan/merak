@@ -16,8 +16,9 @@ function rate(n: number, success: number): Rate {
 export const recalled = (r: ReviewEvent) => r.rating >= 2;
 
 /**
- * Gerçek hatırlama oranı: yalnızca hatırlama denemeleri (ön test değil),
- * her kart için o günün ilk denemesi sayılır. "Biliyorum" hissi değil, sonuç.
+ * Gerçek hatırlama oranı: yalnızca hatırlama denemeleri (ön test değil).
+ * Kart o gün daha önce görüldüyse sayılmaz; dakikalar önce okunan cevabı tekrarlamak
+ * hatırlama değildir. "Biliyorum" hissi değil, sonuç. `reviews` zaman sıralı olmalı.
  */
 export function trueRetention(
   reviews: ReviewEvent[],
@@ -29,10 +30,12 @@ export function trueRetention(
   let ok = 0;
   const from = since.getTime();
   for (const r of reviews) {
-    if (r.phase !== 'tekrar' || new Date(r.ts).getTime() < from || !filter(r)) continue;
-    const key = `${r.cardId}|${localDateKey(new Date(r.ts))}`;
-    if (seen.has(key)) continue;
+    const t = new Date(r.ts);
+    if (t.getTime() < from) continue;
+    const key = `${r.cardId}|${localDateKey(t)}`;
+    const seenToday = seen.has(key);
     seen.add(key);
+    if (seenToday || r.phase !== 'tekrar' || !filter(r)) continue;
     n++;
     if (recalled(r)) ok++;
   }
@@ -144,16 +147,35 @@ export function readingsPerWeek(readings: ReadingView[], now: Date, weeks = 8): 
 
 /** Günlük tekrar sayıları (son N gün) */
 export function reviewsPerDay(reviews: ReviewEvent[], now: Date, days = 14): Array<{ date: Date; count: number }> {
-  const counts = new Map<string, number>();
-  for (const r of reviews) {
-    const k = localDateKey(new Date(r.ts));
-    counts.set(k, (counts.get(k) ?? 0) + 1);
-  }
+  const counts = activityByDay(reviews);
   const today = startOfDay(now);
   return Array.from({ length: days }, (_, i) => {
     const date = addDays(today, i - days + 1);
     return { date, count: counts.get(localDateKey(date)) ?? 0 };
   });
+}
+
+/** Kart başına gerçek süre (sn): kullanıcının son kayıtlarının ortancası; az veri varken varsayılan */
+export function typicalSeconds(reviews: ReviewEvent[]): { yeni: number; tekrar: number } {
+  const median = (phase: ReviewEvent['phase'], fallback: number) => {
+    const ms = reviews
+      .filter((r) => r.phase === phase && r.ms)
+      .slice(-60)
+      .map((r) => r.ms! / 1000)
+      .sort((a, b) => a - b);
+    return ms.length < 5 ? fallback : Math.min(180, ms[Math.floor((ms.length - 1) / 2)]);
+  };
+  return { yeni: median('ontest', 60), tekrar: median('tekrar', 25) };
+}
+
+/** Son N günün her günü için tekrar sayısı (yerel tarih anahtarıyla) */
+export function activityByDay(reviews: ReviewEvent[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const r of reviews) {
+    const k = localDateKey(new Date(r.ts));
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export function pendingReadings(readings: ReadingView[]): ReadingView[] {

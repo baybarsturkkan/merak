@@ -17,6 +17,8 @@ Konu: `$ARGUMENTS`
    - Her kartta 1–3 cümle bağlam, kısa cevap, “neden?” açıklaması.
    - Konuyu farklı açılardan ele al (kişi, yer, tarih, kavram, neden-sonuç); hepsi aynı kalıpta olmasın.
    - Konuda doğal olarak karıştırılan iki şey varsa en az bir “hangisi?” kartı ekle.
+   - Her karta künye yaz: `label`, `level` (1–3) ve anlamlıysa `when`, `where` (CLAUDE.md → Kart şeması). Kart, gökyüzünde ve Atlas’ta yerini bunlarla bulur.
+   - Zorluğu özetteki “bilme oranı”na göre seç: kolay kartların çoğunu biliyorsa ağırlığı 2 ve 3’e ver. En az bir kart nedeni sorsun.
    - Emin olmadığın her sayıyı ya da tarihi WebSearch ile doğrula.
    - `createdBy: "claude"`, `createdAt`: şimdiki ISO zaman; kimlikler sıradaki kimlikten itibaren artar.
    - Görsel bilgi katan kartlara (eser, yapı, kişi, yer, nesne) `image` ekle: `npm run gorsel -- --ara "<arama>"` → `npm run gorsel -- "File:…"` (CLAUDE.md → kural 10). Konu görsel tanımaya uygunsa (sanat, mimari) bir kartı tanıma kartı (`show: "soru"`) yap.

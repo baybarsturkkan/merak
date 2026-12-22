@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useApp } from '../app/context';
 import { go } from '../app/router';
 import { pct } from '../app/format';
@@ -6,7 +6,12 @@ import { SETTING_LIMITS, type Settings } from '../lib/schema';
 import { DEFAULT_REPO, guessDeviceName, type Connection } from '../store/config';
 import { GithubStore } from '../store/github';
 import type { SyncState } from '../store/sync';
-import { IconCheck, IconInfo, IconWarn } from '../components/Icons';
+import { googleCalendarUrl, reminderIcs } from '../lib/reminder';
+import type { PairPayload } from '../lib/pair';
+import { IconCheck, IconWarn } from '../components/Icons';
+
+const ShowPairing = lazy(() => import('../components/Pairing').then((m) => ({ default: m.ShowPairing })));
+const ScanPairing = lazy(() => import('../components/Pairing').then((m) => ({ default: m.ScanPairing })));
 
 export function Ayarlar({ welcome = false }: { welcome?: boolean }) {
   const { engine } = useApp();
@@ -16,21 +21,106 @@ export function Ayarlar({ welcome = false }: { welcome?: boolean }) {
         <h1>{welcome ? 'Merak’a hoş geldin' : 'Ayarlar'}</h1>
         {welcome && (
           <p>
-            Kartların ve ilerlemen özel GitHub depondan gelir. Bu cihazı bağlamak için bir kez token girmen yeterli; sonra
-            telefon ve bilgisayar kendiliğinden senkron olur.
+            Kartların ve ilerlemen özel GitHub deponda durur. Başka bir cihazın bağlıysa ondaki karekodu tara; ilk cihazınsa
+            bir kez token gir. Sonra bütün cihazların kendiliğinden eşitlenir.
           </p>
         )}
       </div>
-      <ConnectionPanel />
+      {welcome && <JoinPanel />}
       {engine && !welcome && (
         <>
+          <PhonePanel />
+          <ReminderPanel />
           <StudySettings />
           <SyncPanel />
         </>
       )}
+      <ConnectionPanel />
       <InstallPanel />
       <AboutPanel />
     </div>
+  );
+}
+
+/** Yeni cihaz: karekodla bağlan */
+function JoinPanel() {
+  const { setConn } = useApp();
+  const pair = async (p: PairPayload) => {
+    const info = await new GithubStore({ repo: p.repo, token: p.token }).check();
+    if (!info.canWrite) throw new Error('Token bu depoya yazamıyor. Bilgisayarda yeni bir token gir.');
+    setConn({ ...p, branch: info.branch, device: guessDeviceName(), useLocal: false });
+    go('bugun');
+  };
+  return (
+    <section className="panel stack">
+      <h2>Başka cihazından bağla</h2>
+      <p className="sub">Bağlı bilgisayarında Ayarlar’ı aç, “Karekod göster”e bas.</p>
+      <Suspense fallback={null}>
+        <ScanPairing onPaired={pair} />
+      </Suspense>
+    </section>
+  );
+}
+
+function PhonePanel() {
+  const { conn } = useApp();
+  return (
+    <section className="panel stack">
+      <h2>Telefonunu bağla</h2>
+      {conn.token && !conn.useLocal ? (
+        <>
+          <p className="sub">Token kopyalamana gerek yok. Karekodu telefondaki Merak’la tara, yanındaki kodu yaz.</p>
+          <Suspense fallback={null}>
+            <ShowPairing conn={conn} />
+          </Suspense>
+        </>
+      ) : (
+        <p className="sub">
+          Burada yerel veri klasörü kullanılıyor, taşınacak bir bağlantı yok. Karekod, token ile bağlı cihazlarda çıkar.
+        </p>
+      )}
+    </section>
+  );
+}
+
+const TIME_KEY = 'merak.hatirlatma';
+
+function ReminderPanel() {
+  const [time, setTime] = useState(() => localStorage.getItem(TIME_KEY) ?? '20:30');
+  const url = window.location.origin + window.location.pathname;
+  const change = (t: string) => {
+    if (!t) return;
+    setTime(t);
+    localStorage.setItem(TIME_KEY, t);
+  };
+  const download = () => {
+    const blob = new Blob([reminderIcs(time, url, new Date())], { type: 'text/calendar;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'merak-hatirlatici.ics';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  };
+  return (
+    <section className="panel stack">
+      <h2>Günlük hatırlatıcı</h2>
+      <p className="sub">
+        Yıldızlar sen bakmazken söner. Takvimine her gün yinelenen kısa bir etkinlik ekle; bildirimi takvimin gönderir.
+      </p>
+      <label className="field" style={{ maxWidth: 180 }}>
+        Saat
+        <input type="time" value={time} onChange={(e) => change(e.target.value)} />
+      </label>
+      <div className="row">
+        <button type="button" className="btn btn-primary" onClick={download}>
+          Takvim dosyası indir
+        </button>
+        <a className="btn" href={googleCalendarUrl(time, url, new Date())} target="_blank" rel="noreferrer noopener">
+          Google Takvim’de aç
+        </a>
+      </div>
+      <p className="muted small">Dosya iPhone, Mac ve Outlook takvimlerinde açılır.</p>
+    </section>
   );
 }
 
@@ -158,7 +248,7 @@ function ConnectionPanel() {
               <strong>Permissions → Repository permissions → Contents:</strong> “Read and write”. Başka izin gerekmez.
             </li>
             <li>“Generate token”a bas, çıkan <code>github_pat_…</code> değerini kopyalayıp yukarıya yapıştır.</li>
-            <li>Telefonda da aynı token’ı kullanabilirsin. Cihaz kaybolursa token’ı GitHub’dan sil.</li>
+            <li>Diğer cihazlarını sonra karekodla bağlarsın. Cihaz kaybolursa token’ı GitHub’dan sil.</li>
           </ol>
         </details>
       )}
@@ -239,6 +329,7 @@ const STATE_LABEL: Record<SyncState, string> = {
 
 function SyncPanel() {
   const { status, engine, sync, conn } = useApp();
+  const [error, setError] = useState<string | null>(null);
   if (!engine) return null;
   return (
     <section className="panel stack">
@@ -265,13 +356,24 @@ function SyncPanel() {
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={async () => {
-            await engine.clearCache();
-            await sync();
+            setError(null);
+            try {
+              await engine.clearCache();
+              await sync();
+            } catch {
+              setError('Depoya ulaşılamadı, önbellek silinmedi. Bağlantı gelince yeniden dene.');
+            }
           }}
         >
           Önbelleği silip yeniden indir
         </button>
       </div>
+      {error && (
+        <div className="callout callout-warn" role="alert">
+          <IconWarn />
+          <span>{error}</span>
+        </div>
+      )}
     </section>
   );
 }
@@ -297,14 +399,11 @@ function AboutPanel() {
   return (
     <section className="panel stack">
       <h2>Hakkında</h2>
-      <div className="callout">
-        <IconInfo />
-        <span>
-          Merak, “Genel Kültürü Artırmak: Bilimsel Bulgular” belgesindeki bulgulara dayanır: hatırlama pratiği, aralıklı tekrar
-          (FSRS), ön test, aşırı düzeltme, merak, karma çalışma ve okuma günlüğü. Kartlar özel bir GitHub deposunda düz
-          dosyalar olarak durur; hiçbir veri başka bir sunucuya gitmez.
-        </span>
-      </div>
+      <p className="sub">
+        Merak, “Genel Kültürü Artırmak: Bilimsel Bulgular” belgesindeki bulgulara dayanır: hatırlama pratiği, aralıklı tekrar
+        (FSRS), ön test, aşırı düzeltme, merak, karma çalışma ve okuma günlüğü. Kartların ve kayıtların özel GitHub deponda
+        düz dosyalar olarak durur. Görseller Wikimedia Commons’tan, kıyı çizgileri Natural Earth’ten gelir.
+      </p>
     </section>
   );
 }

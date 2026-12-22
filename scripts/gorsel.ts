@@ -72,9 +72,14 @@ function licenseLabel(raw: string): string | null {
 
 async function api(params: Record<string, string>): Promise<any> {
   const url = `${API}?${new URLSearchParams({ format: 'json', formatversion: '2', ...params })}`;
-  const res = await fetch(url, { headers: { 'User-Agent': UA } });
-  if (!res.ok) throw new Error(`Commons yanıtı: ${res.status}`);
-  return res.json();
+  // Commons yoğunken 429/503 ya da 200 içinde hata döner; "sonuç yok" sanılmasın
+  for (let i = 1; ; i++) {
+    const res = await fetch(url, { headers: { 'User-Agent': UA } });
+    const body = res.ok ? await res.json() : null;
+    if (body && !body.error) return body;
+    if (i === 4) throw new Error(`Commons yanıtı: ${body?.error?.info ?? res.status}`);
+    await new Promise((r) => setTimeout(r, i * 1500));
+  }
 }
 
 const INFO_PARAMS = {
@@ -198,7 +203,7 @@ async function check() {
   const bad: string[] = [];
   const seen = new Map<string, string>();
   let i = 0;
-  // Wikimedia'yı yormamak için ikişer ikişer
+  // Dosya indirilmez, yalnızca başlığı sorulur (HEAD): hem hızlı hem Wikimedia için hafif
   const queue = [...withImg];
   async function worker() {
     for (let c = queue.shift(); c; c = queue.shift()) {
@@ -207,8 +212,11 @@ async function check() {
       if (prev) console.log(`  ! ${c.id}: aynı görsel ${prev} kartında da var`);
       seen.set(c.image.src, c.id);
       try {
-        const res = await fetch(c.image.src, { headers: { 'User-Agent': UA } });
-        await res.arrayBuffer();
+        let res = await fetch(c.image.src, { method: 'HEAD', headers: { 'User-Agent': UA } });
+        for (let k = 1; k <= 3 && (res.status === 429 || res.status >= 500); k++) {
+          await new Promise((r) => setTimeout(r, k * 2000));
+          res = await fetch(c.image.src, { method: 'HEAD', headers: { 'User-Agent': UA } });
+        }
         const type = res.headers.get('content-type') ?? '';
         if (!res.ok || !type.startsWith('image/')) bad.push(`${c.id}: ${res.status} ${type} ${c.image.src}`);
       } catch (e) {
@@ -216,7 +224,7 @@ async function check() {
       }
     }
   }
-  await Promise.all([worker(), worker()]);
+  await Promise.all([worker(), worker(), worker(), worker()]);
   console.log(`${i} görsel denetlendi.`);
   if (bad.length) {
     console.error(`AÇILMAYAN GÖRSELLER (${bad.length}):`);

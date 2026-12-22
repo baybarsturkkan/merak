@@ -17,7 +17,7 @@ const errors: string[] = [];
 const warnings: string[] = [];
 const ids = new Map<string, string>();
 const questions = new Map<string, string>();
-const rows: Array<{ domain: string; total: number; hangisi: number; gorsel: number; next: string }> = [];
+const rows: Array<{ domain: string; total: number; hangisi: number; gorsel: number; yil: number; yer: number; zor: number; next: string }> = [];
 
 // "19. yüzyıl" gibi sıra sayılarındaki nokta cümle sonu sayılmaz
 const sentences = (s: string) => s.split(/(?<!\d)[.!?…](?:\s|$)/).filter((x) => x.trim().length > 0).length;
@@ -52,6 +52,9 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
     if (c.answer.length > 60) warnings.push(`${where}: cevap uzun (${c.answer.length} karakter); yazarak cevaplamak zorlaşır`);
     if (c.tags.length === 0) warnings.push(`${where}: etiket yok`);
     if (c.why.length < 40) warnings.push(`${where}: "neden" alanı çok kısa`);
+    if (!c.label) warnings.push(`${where}: künye adı (label) yok; Atlas'ta ve oyunlarda görünmez`);
+    if (!c.level) warnings.push(`${where}: zorluk (level 1–3) yok`);
+    if (c.where && c.where.lat === 0 && c.where.lon === 0) errors.push(`${where}: yer koordinatı 0,0`);
     if (c.image) {
       const img = c.image;
       if (img.alt.startsWith('<')) errors.push(`${where}: görselin alt metni yazılmamış`);
@@ -74,6 +77,9 @@ for (const name of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
     total: cards.length,
     hangisi: cards.filter((c) => c.type === 'hangisi').length,
     gorsel: cards.filter((c) => c.image).length,
+    yil: cards.filter((c) => c.when).length,
+    yer: cards.filter((c) => c.where).length,
+    zor: cards.filter((c) => c.level === 3).length,
     next: `${domain}-${String(maxNum + 1).padStart(4, '0')}`,
   });
 }
@@ -124,10 +130,10 @@ if (existsSync(guideDir)) {
   }
 }
 
-console.log('\nAlan              Kart  Hangisi  Görsel  Sıradaki kimlik');
+console.log('\nAlan              Kart  Hangisi  Görsel  Yıl  Yer  Zor  Sıradaki kimlik');
 for (const r of rows) {
   console.log(
-    `${r.domain.padEnd(17)} ${String(r.total).padStart(4)}  ${String(r.hangisi).padStart(7)}  ${String(r.gorsel).padStart(6)}  ${r.next}`,
+    `${r.domain.padEnd(17)} ${String(r.total).padStart(4)}  ${String(r.hangisi).padStart(7)}  ${String(r.gorsel).padStart(6)}  ${String(r.yil).padStart(3)}  ${String(r.yer).padStart(3)}  ${String(r.zor).padStart(3)}  ${r.next}`,
   );
 }
 const total = rows.reduce((a, r) => a + r.total, 0);

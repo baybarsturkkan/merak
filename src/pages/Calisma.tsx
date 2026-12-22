@@ -16,8 +16,11 @@ import {
 } from '../lib/srs';
 import { matchAnswer, type MatchResult } from '../lib/match';
 import { formatInterval } from '../lib/dates';
-import { IconCheck, IconInfo, IconWarn, IconX } from '../components/Icons';
-import { CardImage, preloadImages } from '../components/CardImage';
+import { activityByDay } from '../lib/stats';
+import { IconCheck, IconUndo, IconWarn, IconX } from '../components/Icons';
+import { StudyFigure, preloadImages } from '../components/CardImage';
+import { Kunye } from '../components/Kunye';
+import { Sky } from '../components/Sky';
 
 type Level = 1 | 2 | 3;
 type Rating = 1 | 2 | 3 | 4;
@@ -51,6 +54,12 @@ const GRADES: Array<{ v: Rating; label: string; cls?: string }> = [
   { v: 4, label: 'Çok kolay' },
 ];
 
+/** Yeni kartta en yüksek not “zaten biliyordum” demektir: kart günler sonra ilk kez sorulur */
+const NEW_GRADES: typeof GRADES = [...GRADES.slice(0, 3), { v: 4, label: 'Zaten biliyordum' }];
+
+/** Seçenekli kartta doğru cevap şansa da tutabilir */
+const LUCKY_GRADES: typeof GRADES = [{ v: 1, label: 'Şansa tuttu', cls: 'again' }, ...GRADES.slice(1)];
+
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -67,6 +76,15 @@ export function Calisma() {
   const [repeats, setRepeats] = useState<Record<string, number>>({});
   const [results, setResults] = useState<Outcome[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  /** Geri alınabilecek son not ve ondan önceki sıra */
+  const [undo, setUndo] = useState<{
+    eventId: string;
+    label: string;
+    queue: QueueItem[];
+    index: number;
+    repeats: Record<string, number>;
+  } | null>(null);
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     // İlk indirme bitmeden sıra kurulmasın (önbellek boşken kartlar henüz gelmemiştir)
@@ -77,7 +95,8 @@ export function Calisma() {
       buildSession(data.states, {
         now,
         newRemaining: remaining,
-        domainCuriosity: data.domainCuriosity,
+        domainCuriosity: data.domainInterest,
+        knownByLevel: data.knownByLevel,
         rng: mulberry32(now.getTime() >>> 0),
       }),
     );
@@ -104,15 +123,43 @@ export function Calisma() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  const takeBack = () => {
+    if (!undo) return;
+    record({ type: 'tekrar-iptal', eventId: undo.eventId });
+    setQueue(undo.queue);
+    setIndex(undo.index);
+    setRepeats(undo.repeats);
+    setResults((r) => r.slice(0, -1));
+    setRound((n) => n + 1);
+    setUndo(null);
+    setToast(null);
+  };
+
+  // Z: son notu geri al
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || e.altKey) return;
+      if (e.key.toLowerCase() === 'z') takeBack();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   const finish = () => {
     void engine?.push();
     go('bugun');
   };
 
-  if (!data || !queue) return <div className="session"><p className="muted">Hazırlanıyor…</p></div>;
+  if (!data || !queue)
+    return (
+      <div className="session">
+        <p className="muted">Hazırlanıyor…</p>
+      </div>
+    );
 
   if (queue.length === 0) return <NothingDue onExit={finish} />;
-  if (done) return <Summary results={results} onExit={finish} />;
+  if (done) return <Summary results={results} onExit={finish} onUndo={undo ? takeBack : undefined} />;
 
   const item = queue[index];
   const state = data.byId.get(item.cardId);
@@ -120,7 +167,7 @@ export function Calisma() {
   const advance = () => setIndex((i) => i + 1);
 
   const onGrade = (o: Outcome) => {
-    record({
+    const saved = record({
       type: 'tekrar',
       cardId: o.cardId,
       rating: o.rating,
@@ -130,11 +177,20 @@ export function Calisma() {
       ...(o.typed.trim() ? { typed: o.typed.trim().slice(0, 300) } : {}),
       ms: o.ms,
     });
+    if (saved) {
+      const label = GRADES.find((g) => g.v === o.rating)!.label;
+      setUndo({ eventId: saved.id, label, queue, index, repeats });
+    }
     setResults((r) => [...r, o]);
     const confidentError = o.rating === 1 && o.confidence === 3;
     if (o.rating === 1 && (repeats[o.cardId] ?? 0) < MAX_REPEATS_PER_SESSION) {
       setQueue(
-        requeue(queue, index, { ...item, isNew: false }, confidentError ? REQUEUE_GAP.confidentError : REQUEUE_GAP.normal),
+        requeue(
+          queue,
+          index,
+          { ...item, isNew: false },
+          confidentError ? REQUEUE_GAP.confidentError : REQUEUE_GAP.normal,
+        ),
       );
       setRepeats((r) => ({ ...r, [o.cardId]: (r[o.cardId] ?? 0) + 1 }));
     }
@@ -154,12 +210,23 @@ export function Calisma() {
         <span className="count">
           {index + 1} / {queue.length}
         </span>
+        {undo && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm undo"
+            onClick={takeBack}
+            title={`Son not: ${undo.label}. Geri almak için tıkla ya da Z’ye bas.`}
+          >
+            <IconUndo width={18} height={18} /> Geri al
+          </button>
+        )}
       </div>
 
       {state ? (
         <CardRunner
-          key={`${index}:${item.cardId}`}
+          key={`${round}:${index}:${item.cardId}`}
           state={state}
+          all={data.states}
           scheduler={data.scheduler}
           onGrade={onGrade}
           onFlag={(note) => {
@@ -167,6 +234,7 @@ export function Calisma() {
             setToast('Teşekkürler. Claude Code’da /kart-duzelt ile düzeltilecek.');
           }}
           onSuspend={() => {
+            setUndo(null);
             record({ type: 'askiya-al', cardId: item.cardId });
             setToast('Bu kart artık sorulmayacak. Kartlar sayfasından geri alabilirsin.');
             advance();
@@ -192,12 +260,14 @@ export function Calisma() {
 
 function CardRunner({
   state,
+  all,
   scheduler,
   onGrade,
   onFlag,
   onSuspend,
 }: {
   state: CardState;
+  all: readonly CardState[];
   scheduler: FSRS;
   onGrade: (o: Outcome) => void;
   onFlag: (note: string) => void;
@@ -229,7 +299,21 @@ function CardRunner({
         : 'farkli'
     : matchAnswer(typed, card.answer, card.accept);
   const confidentMiss = !isNew && level === 3 && match === 'farkli';
-  const suggested: Rating | null = match === 'tam' ? 3 : match === 'yakin' ? 3 : match === 'farkli' ? 1 : null;
+  const suggested: Rating | null = isChoice
+    ? match !== 'tam' || isNew || !level
+      ? null
+      : level === 1
+        ? 1 // “Tahmin” deyip tutturmak bilmek sayılmaz
+        : 3
+    : match === 'tam'
+      ? isNew
+        ? 4
+        : 3
+      : match === 'yakin'
+        ? 3
+        : match === 'farkli'
+          ? 1
+          : null;
 
   const reveal = (lvl: Level) => {
     if (stepRef.current !== 'soru' || (isChoice && !choice)) return;
@@ -253,9 +337,11 @@ function CardRunner({
 
   const gradeChoices: Array<{ v: Rating; label: string; cls?: string }> = isChoice
     ? match === 'tam'
-      ? GRADES.slice(2)
+      ? LUCKY_GRADES
       : [{ v: 1, label: 'Anladım, devam', cls: 'again' }]
-    : GRADES;
+    : isNew
+      ? NEW_GRADES
+      : GRADES;
 
   // Klavye: 1-3 güven/merak, cevaptan sonra 1-4 not
   useEffect(() => {
@@ -286,203 +372,198 @@ function CardRunner({
 
   const levels = isNew ? CURIOSITY : CONFIDENCE;
 
+  const answered = step === 'cevap';
+  const figure = card.image ? (
+    <StudyFigure image={card.image} veiled={card.image.show !== 'soru' && !answered} hideCredit={!answered} />
+  ) : null;
+
   return (
-    <article className={`study-card d-${card.domain}`}>
-      <div className="row">
-        <span className={`chip chip-domain d-${card.domain}`}>{DOMAIN_LABELS[card.domain]}</span>
-        {isNew && <span className="chip chip-accent">Yeni kart</span>}
-        {isChoice && <span className="chip">Hangisi?</span>}
-        {state.flag && <span className="chip chip-warn">Hatalı işaretli</span>}
-      </div>
+    <article className={`study-card d-${card.domain}${figure ? ' with-figure' : ''}`}>
+      {figure}
+      <div className="study-main">
+        <div className="row">
+          <span className={`chip chip-domain d-${card.domain}`}>{DOMAIN_LABELS[card.domain]}</span>
+          {isNew && <span className="chip chip-accent">Yeni kart</span>}
+          {isChoice && <span className="chip">Hangisi?</span>}
+          {state.flag && <span className="chip chip-warn">Hatalı işaretli</span>}
+        </div>
 
-      {card.context && <p className="context">{card.context}</p>}
-      {card.image?.show === 'soru' && (
-        <CardImage image={card.image} hideCredit={step === 'soru'} compact={step === 'cevap'} />
-      )}
-      <h2 className={`question${step === 'cevap' ? ' small' : ''}`}>{card.question}</h2>
+        {card.context && <p className="context">{card.context}</p>}
+        <h2 className={`question${step === 'cevap' ? ' small' : ''}`}>{card.question}</h2>
 
-      {step === 'soru' && (
-        <>
-          {isNew && (
-            <div className="callout callout-accent small">
-              <IconInfo />
-              <span>Önce tahmin et. Yanılsan bile, tahmin etmek cevabı daha iyi hatırlamanı sağlar.</span>
-            </div>
-          )}
-
-          {isChoice ? (
-            <div className="options" role="group" aria-label="Seçenekler">
-              {options.map((o) => (
-                <button
-                  key={o}
-                  type="button"
-                  className="option"
-                  aria-pressed={choice === o}
-                  onClick={() => setChoice(o)}
-                >
-                  {o}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <label className="field">
-              {isNew ? 'Tahminin' : 'Cevabın'}
-              <textarea
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-                rows={2}
-                placeholder={isNew ? 'Aklına ilk geleni yaz…' : 'Cevabı yaz ya da aklından söyle'}
-                autoFocus={isNew && !('ontouchstart' in window)}
-              />
-            </label>
-          )}
-
-          <div className="stack" style={{ gap: 8 }}>
-            <span className="prompt-label">
-              {isNew ? 'Cevabı ne kadar merak ediyorsun?' : 'Ne kadar eminsin?'}
-              <span className="muted"> Seçince cevap açılır.</span>
-            </span>
-            <div className="choices">
-              {levels.map((l) => (
-                <button
-                  key={l.v}
-                  type="button"
-                  className="choice"
-                  disabled={isChoice && !choice}
-                  onClick={() => reveal(l.v)}
-                >
-                  <kbd className="key" aria-hidden>
-                    {l.v}
-                  </kbd>
-                  {l.label}
-                  {l.hint && <small>{l.hint}</small>}
-                </button>
-              ))}
-            </div>
-            {isChoice && !choice ? (
-              <p className="muted small">Önce bir seçenek seç.</p>
-            ) : (
-              isNew && <p className="muted small">Merak ettiğin alanlardan daha çok yeni kart gelir.</p>
-            )}
-          </div>
-          {!isChoice && <p className="kbd-hint">Yazdıktan sonra Enter’a bas, ardından 1 · 2 · 3 ile seç.</p>}
-        </>
-      )}
-
-      {step === 'cevap' && (
-        <>
-          {isChoice ? (
-            <div className="options">
-              {options.map((o) => (
-                <div
-                  key={o}
-                  className="option"
-                  data-result={o === card.answer ? 'dogru' : o === choice ? 'yanlis' : undefined}
-                >
-                  {o === card.answer ? '✓ ' : o === choice ? '✗ ' : ''}
-                  {o}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <>
-              <div className="answer-box">
-                <span className="muted small">Doğru cevap</span>
-                <span className="answer">{card.answer}</span>
-              </div>
-              <YourAnswer typed={typed} match={match} isNew={isNew} />
-            </>
-          )}
-
-          {confidentMiss && (
-            <div className="callout callout-warn" role="alert">
-              <IconWarn />
-              <span>
-                <strong>Emin olduğun bir hata.</strong> Böyle hatalar düzeltildiğinde en iyi hatırlananlardır. Açıklamayı
-                dikkatle oku.
-              </span>
-            </div>
-          )}
-
-          {card.image?.show === 'cevap' && <CardImage image={card.image} />}
-
-          <details className="why" open={isNew || confidentMiss || match === 'farkli'}>
-            <summary>Neden?</summary>
-            <p>{card.why}</p>
-          </details>
-
-          <div className="stack grade-bar" style={{ gap: 8 }}>
-            <span className="prompt-label">
-              {isChoice ? (match === 'tam' ? 'Doğru! Ne kadar kolaydı?' : 'Yanlış seçenek.') : 'Ne kadar hatırladın?'}
-              <span className="muted"> Altındaki süre, kartın yeniden sorulacağı zaman.</span>
-            </span>
-            <div className={`grades${gradeChoices.length === 2 ? ' two' : gradeChoices.length === 1 ? ' one' : ''}`}>
-              {gradeChoices.map((g) => (
-                <button
-                  key={g.v}
-                  type="button"
-                  className={`grade ${g.cls ?? ''}${!isChoice && suggested === g.v ? ' suggested' : ''}`}
-                  onClick={() => grade(g.v)}
-                  aria-label={previews ? `${g.label}, ${previews[g.v]} sonra yeniden sorulur` : undefined}
-                >
-                  <kbd className="key" aria-hidden>
-                    {g.v}
-                  </kbd>
-                  {g.label}
-                  {previews && <small>{previews[g.v]} sonra</small>}
-                </button>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
-
-      <div className="card-tools">
-        {flagging ? (
-          <form
-            className="stack"
-            style={{ width: '100%' }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!flagNote.trim()) return;
-              onFlag(flagNote.trim());
-              setFlagging(false);
-              setFlagNote('');
-            }}
-          >
-            <label className="field">
-              Kartta ne yanlış?
-              <textarea value={flagNote} onChange={(e) => setFlagNote(e.target.value)} rows={2} autoFocus />
-            </label>
-            <div className="row">
-              <button type="submit" className="btn btn-sm">
-                Hatayı bildir
-              </button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFlagging(false)}>
-                Vazgeç
-              </button>
-            </div>
-          </form>
-        ) : (
+        {step === 'soru' && (
           <>
-            <button
-              type="button"
-              className="link-btn small"
-              onClick={() => setFlagging(true)}
-              title="Kartta yanlışlık varsa not bırak; Claude Code düzeltir."
-            >
-              Hata bildir
-            </button>
-            <button
-              type="button"
-              className="link-btn small"
-              onClick={onSuspend}
-              title="Kart çalışmadan çıkar; Kartlar sayfasından geri alabilirsin."
-            >
-              Bir daha sorma
-            </button>
+            {isChoice ? (
+              <div className="options" role="group" aria-label="Seçenekler">
+                {options.map((o) => (
+                  <button
+                    key={o}
+                    type="button"
+                    className="option"
+                    aria-pressed={choice === o}
+                    onClick={() => setChoice(o)}
+                  >
+                    {o}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <label className="field">
+                {isNew ? 'Tahminin' : 'Cevabın'}
+                <textarea
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  rows={2}
+                  placeholder={isNew ? 'Aklına ilk geleni yaz…' : 'Cevabı yaz ya da aklından söyle'}
+                  autoFocus={isNew && !('ontouchstart' in window)}
+                />
+              </label>
+            )}
+
+            <div className="stack" style={{ gap: 8 }}>
+              <span className="prompt-label">
+                {isNew ? 'Cevabı ne kadar merak ediyorsun?' : 'Ne kadar eminsin?'}
+                <span className="muted"> Seçince cevap açılır.</span>
+              </span>
+              <div className="choices">
+                {levels.map((l) => (
+                  <button
+                    key={l.v}
+                    type="button"
+                    className="choice"
+                    disabled={isChoice && !choice}
+                    onClick={() => reveal(l.v)}
+                  >
+                    <kbd className="key" aria-hidden>
+                      {l.v}
+                    </kbd>
+                    {l.label}
+                    {l.hint && <small>{l.hint}</small>}
+                  </button>
+                ))}
+              </div>
+              {isChoice && !choice ? (
+                <p className="muted small">Önce bir seçenek seç.</p>
+              ) : (
+                isNew && <p className="muted small">Önce tahmin et: yanılsan bile cevabı daha iyi hatırlarsın.</p>
+              )}
+            </div>
+            {!isChoice && <p className="kbd-hint">Yazdıktan sonra Enter’a bas, ardından 1 · 2 · 3 ile seç.</p>}
           </>
         )}
+
+        {step === 'cevap' && (
+          <>
+            {isChoice ? (
+              <div className="options">
+                {options.map((o) => (
+                  <div
+                    key={o}
+                    className="option"
+                    data-result={o === card.answer ? 'dogru' : o === choice ? 'yanlis' : undefined}
+                  >
+                    {o === card.answer ? '✓ ' : o === choice ? '✗ ' : ''}
+                    {o}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <div className="answer-box">
+                  <span className="muted small">Doğru cevap</span>
+                  <span className="answer">{card.answer}</span>
+                </div>
+                <YourAnswer typed={typed} match={match} isNew={isNew} />
+              </>
+            )}
+
+            {confidentMiss && (
+              <div className="callout callout-warn" role="alert">
+                <IconWarn />
+                <span>
+                  <strong>Emin olduğun bir hata.</strong> Böyle hatalar düzeltildiğinde en iyi hatırlananlardır.
+                  Açıklamayı dikkatle oku.
+                </span>
+              </div>
+            )}
+
+            <p className="why-text">{card.why}</p>
+
+            <Kunye card={card} all={all} />
+
+            <div className="stack grade-bar" style={{ gap: 8 }}>
+              <span className="prompt-label">
+                {isChoice ? (match === 'tam' ? 'Doğru! Ne kadar kolaydı?' : 'Yanlış seçenek.') : 'Ne kadar hatırladın?'}
+                <span className="muted"> Altındaki süre, kartın yeniden sorulacağı zaman.</span>
+              </span>
+              <div className={`grades${gradeChoices.length === 2 ? ' two' : gradeChoices.length === 1 ? ' one' : ''}`}>
+                {gradeChoices.map((g) => (
+                  <button
+                    key={g.v}
+                    type="button"
+                    className={`grade ${g.cls ?? ''}${suggested === g.v ? ' suggested' : ''}`}
+                    onClick={() => grade(g.v)}
+                    aria-label={previews ? `${g.label}, ${previews[g.v]} sonra yeniden sorulur` : undefined}
+                  >
+                    <kbd className="key" aria-hidden>
+                      {g.v}
+                    </kbd>
+                    {g.label}
+                    {previews && <small>{previews[g.v]} sonra</small>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className="card-tools">
+          {flagging ? (
+            <form
+              className="stack"
+              style={{ width: '100%' }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!flagNote.trim()) return;
+                onFlag(flagNote.trim());
+                setFlagging(false);
+                setFlagNote('');
+              }}
+            >
+              <label className="field">
+                Kartta ne yanlış?
+                <textarea value={flagNote} onChange={(e) => setFlagNote(e.target.value)} rows={2} autoFocus />
+              </label>
+              <div className="row">
+                <button type="submit" className="btn btn-sm">
+                  Hatayı bildir
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFlagging(false)}>
+                  Vazgeç
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="link-btn small"
+                onClick={() => setFlagging(true)}
+                title="Kartta yanlışlık varsa not bırak; Claude Code düzeltir."
+              >
+                Hata bildir
+              </button>
+              <button
+                type="button"
+                className="link-btn small"
+                onClick={onSuspend}
+                title="Kart çalışmadan çıkar; Kartlar sayfasından geri alabilirsin."
+              >
+                Bir daha sorma
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </article>
   );
@@ -519,22 +600,22 @@ function NothingDue({ onExit }: { onExit: () => void }) {
   return (
     <div className="session">
       <div className="study-card empty">
-        <div className="big" aria-hidden>
-          ☕
-        </div>
-        <h2>Şu an çalışılacak kart yok</h2>
+        <h2>Şu an sönen yıldız yok</h2>
         <p>
           {next
             ? `Sıradaki tekrar ${formatInterval(next.fsrs.due.getTime() - now.getTime())} sonra.`
             : 'Bugünkü yeni kart hakkını kullandın.'}{' '}
-          Bu arada bir şey oku: genel kültürü en çok artıran şey okuma miktarı.
+          Bu arada bir oyun oyna ya da bir şey oku.
         </p>
         <div className="row" style={{ justifyContent: 'center' }}>
-          <button type="button" className="btn btn-primary" onClick={() => go('okuma')}>
+          <button type="button" className="btn btn-primary" onClick={() => go('oyun')}>
+            Oyun oyna
+          </button>
+          <button type="button" className="btn" onClick={() => go('okuma')}>
             Okuma ekle
           </button>
-          <button type="button" className="btn" onClick={onExit}>
-            Bugün’e dön
+          <button type="button" className="btn btn-ghost" onClick={onExit}>
+            Gökyüzüne dön
           </button>
         </div>
       </div>
@@ -542,56 +623,89 @@ function NothingDue({ onExit }: { onExit: () => void }) {
   );
 }
 
-function Summary({ results, onExit }: { results: Outcome[]; onExit: () => void }) {
-  const { data } = useApp();
+function Summary({ results, onExit, onUndo }: { results: Outcome[]; onExit: () => void; onUndo?: () => void }) {
+  const { data, now } = useApp();
+  const [selected, setSelected] = useState<string | null>(null);
   const firstTry = new Map<string, Outcome>();
   for (const r of results) if (!firstTry.has(r.cardId)) firstTry.set(r.cardId, r);
   const recalls = [...firstTry.values()].filter((r) => !r.isNew);
   const ok = recalls.filter((r) => r.rating >= 2).length;
   const fresh = [...firstTry.values()].filter((r) => r.isNew).length;
   const confident = results.filter((r) => r.rating === 1 && r.confidence === 3);
+  const studied = useMemo(() => new Set(results.map((r) => r.cardId)), [results]);
+  const activity = useMemo(() => activityByDay(data?.reviews ?? []), [data?.reviews]);
+  // Oturumun bittiği an: az önce çalışılan kartların tazelenmiş hâli görünsün
+  const at = useMemo(() => new Date(), []);
+  const sentence = [
+    recalls.length > 0 && `${recalls.length} yıldız yeniden parladı`,
+    fresh > 0 && `${fresh} yeni yıldız yandı`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const star = selected ? data?.byId.get(selected)?.card : undefined;
+
   return (
-    <div className="session">
-      <div className="study-card">
-        <div className="empty" style={{ padding: '8px 0 0' }}>
-          <div className="big" aria-hidden>
-            ✓
-          </div>
-          <h2>Oturum bitti</h2>
-        </div>
-        <div className="grid-2">
-          <div className="tile">
-            <span className="label">Hatırlama</span>
-            <span className="value">{recalls.length ? pct(ok / recalls.length) : '—'}</span>
-            <span className="note">
-              {recalls.length ? `${ok}/${recalls.length} tekrar kartı` : 'tekrar kartı yoktu'}
-            </span>
-          </div>
-          <div className="tile">
-            <span className="label">Yeni öğrenilen</span>
-            <span className="value">{fresh}</span>
-            <span className="note">kart, ön testle</span>
-          </div>
-        </div>
-        {confident.length > 0 && (
-          <div className="stack">
-            <h3>Emin olup yanıldıkların</h3>
-            <p className="sub">Bunlar en iyi düzelen hatalardır; yakında yine sorulacaklar.</p>
-            <ul className="plain">
-              {confident.map((c, i) => {
-                const card = data?.byId.get(c.cardId)?.card;
-                return card ? (
-                  <li key={i}>
-                    {card.question} <strong>{card.answer}</strong>
-                  </li>
-                ) : null;
-              })}
-            </ul>
-          </div>
+    <div className="session wide">
+      <div className="summary">
+        {data && (
+          <Sky
+            states={data.states}
+            scheduler={data.scheduler}
+            now={at > now ? at : now}
+            at={at > now ? at : now}
+            activity={activity}
+            selected={selected}
+            spotlight={studied}
+            onSelect={setSelected}
+          >
+            <div className="hub still">
+              <strong>{data.states.filter((s) => !s.isNew && !s.suspended).length}</strong>
+              <span>yıldız</span>
+            </div>
+          </Sky>
         )}
-        <button type="button" className="btn btn-primary btn-big" onClick={onExit}>
-          Bugün’e dön
-        </button>
+        <div className="summary-side">
+          <h1>{sentence ? `${sentence}.` : 'Oturum bitti.'}</h1>
+          {recalls.length > 0 && (
+            <p>
+              Tekrarlarda ilk denemede {ok} / {recalls.length} hatırladın ({pct(ok / recalls.length)}).
+            </p>
+          )}
+          {star && (
+            <p className="muted">
+              Seçtiğin yıldız: <strong>{star.label ?? star.question}</strong>
+            </p>
+          )}
+          {confident.length > 0 && (
+            <div className="stack">
+              <h2>Emin olup yanıldıkların</h2>
+              <p className="sub">En iyi düzelen hatalar bunlardır; yakında yine sorulacaklar.</p>
+              <ul className="plain">
+                {confident.map((c, i) => {
+                  const card = data?.byId.get(c.cardId)?.card;
+                  return card ? (
+                    <li key={i}>
+                      {card.question} <strong>{card.answer}</strong>
+                    </li>
+                  ) : null;
+                })}
+              </ul>
+            </div>
+          )}
+          <div className="row">
+            <button type="button" className="btn btn-primary btn-lg" onClick={onExit}>
+              Gökyüzüne dön
+            </button>
+            <button type="button" className="btn btn-lg" onClick={() => go('oyun')}>
+              Bir oyun oyna
+            </button>
+            {onUndo && (
+              <button type="button" className="btn btn-ghost" onClick={onUndo}>
+                <IconUndo width={18} height={18} /> Son notu geri al
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

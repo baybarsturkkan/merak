@@ -27,6 +27,7 @@ Argüman: `$ARGUMENTS`
    - Okumanın en şaşırtıcı ve en bağlantılı bilgilerini seç; okumanın özeti değil, hatırlanmaya değer tekil bilgiler.
    - Uygun alanı seç; kimliği özetteki “Sıradaki kimlik” sütunundan al.
    - `source`: `{ "readingId": "<okuma kimliği>", "ref": "<Yazar>, <Eser>" }`, `createdBy: "claude"`, `createdAt`: şimdiki ISO zaman.
+   - Künyeyi yaz: `label`, `level` (1–3) ve anlamlıysa `when`, `where` (CLAUDE.md → Kart şeması).
    - Yinelemeyi önlemek için gerekirse `npm run ozet -- --sorular <alan>`.
    - Okumada karıştırılabilecek iki kavram varsa bir kartı “hangisi?” yap.
    - Kartın konusu görülebilir bir şeyse (eser, yapı, kişi, yer) `npm run gorsel` ile `image` ekle (CLAUDE.md → kural 10).

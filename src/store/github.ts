@@ -89,9 +89,16 @@ export class GithubStore implements Store {
   }
 
   async list(): Promise<RemoteFile[]> {
-    const branch = await this.getBranch();
-    const res = await this.api(`/git/trees/${encodeURIComponent(branch)}?recursive=1`);
-    if (res.status === 409 || res.status === 404) return []; // boş depo
+    const tree = async () => this.api(`/git/trees/${encodeURIComponent(await this.getBranch())}?recursive=1`);
+    let res = await tree();
+    if (res.status === 404) {
+      // Erişim kalkmış ya da dal adı değişmiş olabilir. check() erişim yoksa anlaşılır hata verir;
+      // boş liste dönmek önbellekteki bütün kartları sildirirdi.
+      await this.check();
+      res = await tree();
+      if (res.status === 404) throw new NotFoundError('Depoda veri dalı bulunamadı. Ayarlar’dan bağlantıyı yenile.');
+    }
+    if (res.status === 409) return []; // boş depo
     if (!res.ok) throw new Error(`Dosya listesi alınamadı: ${res.status}`);
     const j = (await res.json()) as { tree: Array<{ path: string; type: string; sha: string }> };
     return j.tree.filter((t) => t.type === 'blob' && isDataFile(t.path)).map((t) => ({ path: t.path, sha: t.sha }));

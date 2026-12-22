@@ -7,9 +7,9 @@ type AppEvent = { id: string };
 
 /**
  * Geliştirme sunucusunda veri/ klasörünü GitHub deposu gibi sunar.
- * Yalnızca `vite` (serve) modunda çalışır; yayına girmez.
+ * Yalnızca `vite` (serve) modunda çalışır; yayına girmez. MERAK_VERI ile başka bir klasör verilebilir (npm run deneme).
  */
-export function veriPlugin(dir = 'veri'): Plugin {
+export function veriPlugin(dir = process.env.MERAK_VERI ?? 'veri'): Plugin {
   const root = path.resolve(dir);
   const sha = (s: string) => createHash('sha1').update(s).digest('hex');
   const readable = /^((kartlar|rehber)\/[\w.-]+\.json|kayit\/[\w.-]+\.jsonl)$/;

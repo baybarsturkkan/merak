@@ -18,6 +18,62 @@ export const IconHome = (p: P) => (
   </svg>
 );
 
+/** Gökyüzü: takımyıldız */
+export const IconSky = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M5.5 17.5 9.5 9l6 3.5L19 5" strokeWidth={1.4} />
+    <circle cx="5.5" cy="17.5" r="1.9" fill="currentColor" />
+    <circle cx="9.5" cy="9" r="1.5" fill="currentColor" />
+    <circle cx="15.5" cy="12.5" r="1.5" fill="currentColor" />
+    <circle cx="19" cy="5" r="1.9" fill="currentColor" />
+  </svg>
+);
+
+export const IconGlobe = (p: P) => (
+  <svg {...base} {...p}>
+    <circle cx="12" cy="12" r="8.8" />
+    <path d="M3.2 12h17.6M12 3.2c2.6 2.5 3.8 5.4 3.8 8.8s-1.2 6.3-3.8 8.8c-2.6-2.5-3.8-5.4-3.8-8.8S9.4 5.7 12 3.2z" />
+  </svg>
+);
+
+export const IconPlay = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M7.5 5.2v13.6L18.5 12z" />
+  </svg>
+);
+
+export const IconPause = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M8.5 5.5v13M15.5 5.5v13" strokeWidth={2.4} />
+  </svg>
+);
+
+export const IconPin = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M12 21c4.2-4.6 6.3-8 6.3-11A6.3 6.3 0 0 0 5.7 10c0 3 2.1 6.4 6.3 11z" />
+    <circle cx="12" cy="10" r="2.3" />
+  </svg>
+);
+
+export const IconMore = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />
+  </svg>
+);
+
+export const IconUndo = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M8.5 5 4.5 9l4 4" />
+    <path d="M4.5 9h9a5.5 5.5 0 0 1 0 11H9" />
+  </svg>
+);
+
+export const IconArrow = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M5 12h14M13 6l6 6-6 6" />
+  </svg>
+);
+
 export const IconBook = (p: P) => (
   <svg {...base} {...p}>
     <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z" />
@@ -85,18 +141,27 @@ export const IconSpark = (p: P) => (
   </svg>
 );
 
-/** Uygulama logosu: soru işareti */
+/** Uygulama logosu: çini tabakta, kuyruğu takımyıldız olan soru işareti */
 export const Logo = (p: P) => (
   <svg viewBox="0 0 512 512" aria-hidden {...p}>
-    <rect width="512" height="512" rx="120" fill="#3550d4" />
+    <circle cx="256" cy="256" r="256" fill="#1c4bb4" />
+    <circle cx="256" cy="256" r="222" fill="none" stroke="#57d3d3" strokeWidth="12" />
     <path
-      d="M188 204c0-40 32-70 70-70 39 0 68 28 68 64 0 32-21 47-41 61-17 12-29 24-29 48v14"
+      d="M172 200 L222 134 L306 146 L340 214 L262 268 L256 326"
       fill="none"
-      stroke="#fff"
-      strokeWidth="46"
+      stroke="#cfe0ff"
+      strokeWidth="16"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
-    <circle cx="256" cy="392" r="29" fill="#fff" />
+    <g fill="#fff">
+      <circle cx="172" cy="200" r="24" />
+      <circle cx="222" cy="134" r="18" />
+      <circle cx="306" cy="146" r="22" />
+      <circle cx="340" cy="214" r="18" />
+      <circle cx="262" cy="268" r="22" />
+      <circle cx="256" cy="326" r="16" />
+    </g>
+    <circle cx="256" cy="394" r="30" fill="#ff8b70" />
   </svg>
 );

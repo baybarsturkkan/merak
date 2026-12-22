@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { AppProvider, useApp } from './app/context';
 import { useRoute, type Route } from './app/router';
 import { Bugun } from './pages/Bugun';
@@ -7,17 +8,57 @@ import { Rehber } from './pages/Rehber';
 import { Istatistik } from './pages/Istatistik';
 import { Kartlar } from './pages/Kartlar';
 import { Ayarlar } from './pages/Ayarlar';
+import { ErrorScreen } from './components/ErrorScreen';
 import { SyncBadge } from './components/SyncBadge';
-import { IconBook, IconCards, IconChart, IconCompass, IconGear, IconHome, Logo } from './components/Icons';
+import {
+  IconBook,
+  IconCards,
+  IconChart,
+  IconCompass,
+  IconGear,
+  IconGlobe,
+  IconMore,
+  IconPlay,
+  IconSky,
+  Logo,
+} from './components/Icons';
 
-const NAV: Array<{ route: Route; label: string; Icon: typeof IconHome }> = [
-  { route: 'bugun', label: 'Bugün', Icon: IconHome },
+// Küre ve oyunlar kendi parçalarında: gökyüzü ve çalışma hızlı açılsın
+const Atlas = lazy(() => import('./pages/Atlas'));
+const Oyun = lazy(() => import('./pages/Oyun'));
+
+const NAV: Array<{ route: Route; label: string; Icon: typeof IconSky; hint?: string }> = [
+  { route: 'bugun', label: 'Gökyüzü', Icon: IconSky },
+  { route: 'atlas', label: 'Atlas', Icon: IconGlobe },
+  { route: 'oyun', label: 'Oyun', Icon: IconPlay },
   { route: 'okuma', label: 'Okuma', Icon: IconBook },
-  { route: 'rehber', label: 'Rehber', Icon: IconCompass },
-  { route: 'istatistik', label: 'İstatistik', Icon: IconChart },
-  { route: 'kartlar', label: 'Kartlar', Icon: IconCards },
-  { route: 'ayarlar', label: 'Ayarlar', Icon: IconGear },
 ];
+
+/** Telefonda “Daha” altında, geniş ekranda üst satırda */
+const MORE: typeof NAV = [
+  { route: 'rehber', label: 'Rehber', Icon: IconCompass, hint: 'Alanlara göre seçilmiş kitap, podcast, belgesel' },
+  { route: 'istatistik', label: 'İstatistik', Icon: IconChart, hint: 'Gerçekten ne kadar hatırlıyorsun' },
+  { route: 'kartlar', label: 'Kartlar', Icon: IconCards, hint: 'Bütün kartlarda ara, askıdakileri geri al' },
+  { route: 'ayarlar', label: 'Ayarlar', Icon: IconGear, hint: 'Telefonu bağla, hatırlatıcı kur, günlük hedefler' },
+];
+
+function Daha() {
+  return (
+    <div className="page">
+      <nav className="more" aria-label="Diğer bölümler">
+        {MORE.map(({ route, label, Icon, hint }) => (
+          <a key={route} href={`#/${route}`}>
+            <Icon />
+            <span>
+              <strong>{label}</strong>
+              <small>{hint}</small>
+            </span>
+          </a>
+        ))}
+      </nav>
+    </div>
+  );
+}
 
 function Shell() {
   const route = useRoute();
@@ -53,11 +94,29 @@ function Shell() {
                 {label}
               </a>
             ))}
+            {MORE.map(({ route: r, label }) => (
+              <a key={r} className="wide-only" href={`#/${r}`} aria-current={route === r ? 'page' : undefined}>
+                {label}
+              </a>
+            ))}
+            <a
+              className="narrow-only"
+              href="#/daha"
+              aria-current={route === 'daha' || MORE.some((m) => m.route === route) ? 'page' : undefined}
+            >
+              <IconMore />
+              Daha
+            </a>
           </div>
         </nav>
         <SyncBadge />
       </header>
       <main>
+        <Suspense fallback={<p className="muted page">Açılıyor…</p>}>
+          {route === 'atlas' && <Atlas />}
+          {route === 'oyun' && <Oyun />}
+        </Suspense>
+        {route === 'daha' && <Daha />}
         {route === 'bugun' && <Bugun />}
         {route === 'okuma' && <Okuma />}
         {route === 'rehber' && <Rehber />}
@@ -71,8 +130,10 @@ function Shell() {
 
 export function App() {
   return (
-    <AppProvider>
-      <Shell />
-    </AppProvider>
+    <ErrorScreen>
+      <AppProvider>
+        <Shell />
+      </AppProvider>
+    </ErrorScreen>
   );
 }

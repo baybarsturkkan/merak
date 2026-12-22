@@ -48,6 +48,10 @@ console.log(`- Tekrar olayı: ${data.reviews.length} · son 30 gün gerçek hat�
 console.log(`- Okuma: ${data.readings.length} · ayarlar: günlük ${data.settings.newPerDay} yeni kart, haftalık ${data.settings.weeklyReadingGoal} okuma hedefi`);
 if (problems.length) console.log(`- ⚠ Okunamayan satır: ${problems.length} (ilk: ${problems[0]})`);
 
+const lv = (l: 1 | 2 | 3) => pct(data.knownByLevel[l]);
+console.log(`- Yeni kartlarda bilme oranı: kolay ${lv(1)}, orta ${lv(2)}, zor ${lv(3)} (kolay kartların çoğunu biliyorsa zor kart yaz)`);
+if (data.games.length) console.log(`- Oyun: ${data.games.length} kez oynandı`);
+
 console.log('\n## Alanlar (merak = yeni kartlarda verilen 1–3 puanın ortalaması)\n');
 console.log('| Alan | Kart | Görsel | Yeni | Merak | 30g hatırlama | Sıradaki kimlik |');
 console.log('|---|---|---|---|---|---|---|');

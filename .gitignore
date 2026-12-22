@@ -5,3 +5,5 @@ dev-dist/
 .DS_Store
 # Kişisel veri ayrı, özel bir depoda (merak-veri) tutulur
 veri/
+# npm run deneme: verinin geçici kopyası
+.deneme/

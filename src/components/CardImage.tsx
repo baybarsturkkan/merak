@@ -65,6 +65,39 @@ export function CardImage({
   );
 }
 
+/**
+ * Çalışma ekranındaki görsel sütunu. Cevaptan önce yalnızca bulanık renkleri görünür
+ * (ipucu vermez), cevapla birlikte netleşir. Tanıma kartlarında baştan nettir.
+ */
+export function StudyFigure({
+  image,
+  veiled,
+  hideCredit,
+}: {
+  image: CardImageInfo;
+  veiled: boolean;
+  hideCredit: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed && veiled) return null;
+  return (
+    <div className="study-figure" data-veiled={veiled}>
+      {!failed && (
+        <img
+          className="figure-haze"
+          src={image.src}
+          alt=""
+          aria-hidden
+          crossOrigin="anonymous"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+        />
+      )}
+      {veiled ? <span aria-hidden>?</span> : <CardImage image={image} hideCredit={hideCredit} />}
+    </div>
+  );
+}
+
 /** Oturumdaki kartların görsellerini önceden indirir: geçişte bekleme olmaz, servis işçisi önbelleğe alır. */
 const preloaded = new Set<string>();
 export function preloadImages(srcs: Iterable<string>): void {

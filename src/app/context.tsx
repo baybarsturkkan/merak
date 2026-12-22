@@ -9,8 +9,9 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import type { EventInput, Guide } from '../lib/schema';
+import type { AppEvent, EventInput, Guide } from '../lib/schema';
 import { derive, type Derived } from '../lib/state';
+import { isDue } from '../lib/srs';
 import {
   browserKV,
   createDataStore,
@@ -34,7 +35,7 @@ interface AppState {
   problems: string[];
   /** rehber/*.json: alanlara göre kaynak rehberleri */
   guides: Guide[];
-  record: (e: EventInput) => void;
+  record: (e: EventInput) => AppEvent | undefined;
   sync: () => Promise<void>;
   now: Date;
 }
@@ -114,10 +115,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const record = useCallback(
     (e: EventInput) => {
       if (!engine) return;
-      engine.record(e);
+      const saved = engine.record(e);
       clearTimeout(pushTimer.current);
       if (engine.status.pending >= 5) void engine.push();
       else pushTimer.current = setTimeout(() => void engine.push(), PUSH_DELAY_MS);
+      return saved;
     },
     [engine],
   );
@@ -128,6 +130,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const now = useNow(60_000);
+
+  // Ana ekrana eklenen uygulamanın simgesinde sönen yıldız sayısı
+  useEffect(() => {
+    if (!data || !('setAppBadge' in navigator)) return;
+    const due = data.states.filter((s) => isDue(s, now)).length;
+    void (due > 0 ? navigator.setAppBadge(due) : navigator.clearAppBadge()).catch(() => {});
+  }, [data, now]);
 
   const value: AppState = {
     conn,

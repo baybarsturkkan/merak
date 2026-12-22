@@ -1,8 +1,16 @@
 # Merak
 
-Bilimsel bulgulara dayalı, ücretsiz bir genel kültür uygulaması. Telefonda ve bilgisayarda çalışır, cihazlar arasında senkron olur, çevrimdışı da açılır.
+Bilimsel bulgulara dayalı, ücretsiz bir genel kültür uygulaması. Bildiklerin bir gökyüzü olur: her kart bir yıldız, parlaklığı o bilgiyi şu an hatırlama olasılığın. Tekrar etmezsen yıldızlar söner. Telefonda ve bilgisayarda çalışır, cihazlar arasında senkron olur, çevrimdışı da açılır.
 
 **Uygulama:** https://baybarsturkkan.github.io/merak/
+
+## Neler var?
+
+- **Gökyüzü:** kartların alanına, çağına ve hatırlama olasılığına göre dizildiği ana sayfa. “Hiç çalışmazsan” çubuğu yıldızların nasıl söneceğini gösterir.
+- **Çalışma:** önce tahmin, sonra cevap, “neden?” ve künye: olay ne zaman, nerede oldu, o sırada dünyada başka ne vardı.
+- **Atlas:** kartların dönen küredeki yeri ve çağlar arasında zaman yolculuğu.
+- **Oyunlar:** Yakın plan (ayrıntıdan görseli tanı), Zaman çizgisi (olayları sıraya diz), Nerede? (kürede yerini göster). Oyunlar tekrar zamanlarını değiştirmez.
+- **Okuma günlüğü, Rehber ve İstatistik.**
 
 ## Neye dayanıyor?
 
@@ -38,10 +46,11 @@ merak-veri   (özel depo)          kartlar/, rehber/ ve kayit/ (tekrar geçmişi
 1. GitHub’da [yeni fine-grained token](https://github.com/settings/personal-access-tokens/new) oluştur:
    - **Repository access:** Only select repositories → `merak-veri`
    - **Permissions → Contents:** Read and write
-2. Uygulamayı aç, token’ı Ayarlar ekranına yapıştır, cihaza bir ad ver (ör. telefon).
-3. Telefonda: Safari’de Paylaş → “Ana Ekrana Ekle”; Android Chrome’da ⋮ → “Uygulamayı yükle”.
+2. Uygulamayı aç, token’ı yapıştır, cihaza bir ad ver (ör. bilgisayar).
+3. Diğer cihazlar için token kopyalama: bağlı bilgisayarda Ayarlar → “Karekod göster”; telefonda “Karekodu tara” ve ekrandaki 8 karakterlik kodu yaz.
+4. Telefonda: Safari’de Paylaş → “Ana Ekrana Ekle”; Android Chrome’da ⋮ → “Uygulamayı yükle”.
 
-Token yalnızca o tarayıcıda saklanır ve yalnızca api.github.com’a gönderilir. Cihaz kaybolursa token’ı GitHub’dan sil.
+Token yalnızca bağladığın cihazlarda saklanır ve yalnızca api.github.com’a gönderilir. Karekodun içindeki bilgi, yanındaki kodla şifrelidir. Cihaz kaybolursa token’ı GitHub’dan sil.
 
 ## Claude Code ile kart üretmek
 
@@ -62,9 +71,12 @@ Bu klasörde Claude Code’u aç:
 npm install
 git clone https://github.com/baybarsturkkan/merak-veri veri
 npm run dev        # http://localhost:5173 — yerel veri/ klasörüyle, token gerekmez
+npm run deneme     # http://localhost:5174 — verinin kopyasıyla; gerçek ilerlemeye yazmaz
 npm test
 npm run kontrol    # kart dosyalarını denetler
 npm run ozet       # merak, bekleyen okumalar, hatalı kartlar
 ```
 
 `main` dalına her push, GitHub Actions ile uygulamayı yeniden yayınlar.
+
+Görseller Wikimedia Commons’tan (yazar ve lisans her görselin altında), kıyı çizgileri Natural Earth’ten gelir.

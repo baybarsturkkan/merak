@@ -4,6 +4,7 @@ import {
   type AppEvent,
   type Card,
   type Domain,
+  type Game,
   type Reading,
   type ReviewEvent,
   type Settings,
@@ -34,8 +35,44 @@ export interface Derived {
   readings: ReadingView[];
   settings: Settings;
   scheduler: FSRS;
+  /** Ham ortalama (İstatistik'te gösterilir) */
   domainCuriosity: Partial<Record<Domain, number>>;
+  /** Yumuşatılmış merak: kart seçiminde kullanılır, tek puan bir alanı geri plana atamaz */
+  domainInterest: Partial<Record<Domain, number>>;
+  /** Ön testte zorluk düzeyine göre bilme oranı; yeni kartların zorluğunu ayarlar */
+  knownByLevel: Record<1 | 2 | 3, number>;
+  games: GameResult[];
 }
+
+export interface GameResult {
+  game: Game;
+  score: number;
+  max: number;
+  ts: string;
+}
+
+/** Hiç puan yokken varsayılan merak ve bu varsayımın kaç puana bedel olduğu */
+const CURIOSITY_PRIOR = 2;
+const CURIOSITY_PRIOR_WEIGHT = 4;
+
+/** Zorluk düzeyine göre başlangıç tahmini: kolay kartların çoğu zaten bilinir */
+const KNOWN_PRIOR = { 1: 0.65, 2: 0.4, 3: 0.15 } as const;
+const KNOWN_PRIOR_WEIGHT = 4;
+
+/** Kart başına FSRS sonucu: her notta tüm geçmiş yeniden hesaplanmasın */
+const replayCache = new Map<string, { key: string; fsrs: FsrsCard }>();
+
+function cachedReplay(f: FSRS, retention: number, cardId: string, rs: ReviewEvent[]): FsrsCard {
+  if (rs.length === 0) return replay(f, rs);
+  const key = `${retention}|${rs.map((r) => r.id + r.rating).join()}`;
+  const hit = replayCache.get(cardId);
+  if (hit?.key === key) return hit.fsrs;
+  const fsrs = replay(f, rs);
+  replayCache.set(cardId, { key, fsrs });
+  return fsrs;
+}
+
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function clamp(v: number, [lo, hi]: [number, number]): number {
   return Math.min(hi, Math.max(lo, v));
@@ -44,7 +81,7 @@ function clamp(v: number, [lo, hi]: [number, number]): number {
 export function sortEvents(events: AppEvent[]): AppEvent[] {
   const unique = new Map<string, AppEvent>();
   for (const e of events) if (!unique.has(e.id)) unique.set(e.id, e);
-  return [...unique.values()].sort((a, b) => a.ts.localeCompare(b.ts) || a.id.localeCompare(b.id));
+  return [...unique.values()].sort((a, b) => cmp(a.ts, b.ts) || cmp(a.id, b.id));
 }
 
 /** Kartlar + olay günlüğü → uygulamanın tüm durumu */
@@ -52,7 +89,9 @@ export function derive(cards: Card[], events: AppEvent[]): Derived {
   const sorted = sortEvents(events);
 
   const settings: Settings = { ...DEFAULT_SETTINGS };
+  const cancelled = new Set<string>();
   for (const e of sorted) {
+    if (e.type === 'tekrar-iptal') cancelled.add(e.eventId);
     if (e.type === 'ayar') settings[e.key] = clamp(e.value, SETTING_LIMITS[e.key]);
   }
   const scheduler = makeScheduler(settings.retention);
@@ -65,10 +104,12 @@ export function derive(cards: Card[], events: AppEvent[]): Derived {
   const suspended = new Set<string>();
   const flags = new Map<string, string>();
   const readings = new Map<string, ReadingView>();
+  const games: GameResult[] = [];
 
   for (const e of sorted) {
     switch (e.type) {
       case 'tekrar': {
+        if (cancelled.has(e.id)) break;
         reviews.push(e);
         const list = reviewsByCard.get(e.cardId) ?? [];
         list.push(e);
@@ -95,6 +136,10 @@ export function derive(cards: Card[], events: AppEvent[]): Derived {
       case 'okuma-sil':
         readings.delete(e.readingId);
         break;
+      case 'oyun':
+        games.push({ game: e.game, score: e.score, max: e.max, ts: e.ts });
+        break;
+      case 'tekrar-iptal':
       case 'ayar':
         break;
     }
@@ -104,7 +149,7 @@ export function derive(cards: Card[], events: AppEvent[]): Derived {
   for (const card of cardMap.values()) {
     const rs = reviewsByCard.get(card.id) ?? [];
     const curiosity = [...rs].reverse().find((r) => r.curiosity)?.curiosity;
-    const fsrsCard = replay(scheduler, rs);
+    const fsrsCard = cachedReplay(scheduler, settings.retention, card.id, rs);
     states.push({
       card,
       fsrs: fsrsCard,
@@ -127,7 +172,22 @@ export function derive(cards: Card[], events: AppEvent[]): Derived {
     curSum.set(s.card.domain, c);
   }
   const domainCuriosity: Partial<Record<Domain, number>> = {};
-  for (const [d, { sum, n }] of curSum) domainCuriosity[d] = sum / n;
+  const domainInterest: Partial<Record<Domain, number>> = {};
+  for (const [d, { sum, n }] of curSum) {
+    domainCuriosity[d] = sum / n;
+    domainInterest[d] = (sum + CURIOSITY_PRIOR * CURIOSITY_PRIOR_WEIGHT) / (n + CURIOSITY_PRIOR_WEIGHT);
+  }
+
+  const known = { 1: [0, 0], 2: [0, 0], 3: [0, 0] } as Record<1 | 2 | 3, [number, number]>;
+  for (const s of states) {
+    const first = s.reviews[0];
+    if (first?.phase !== 'ontest') continue;
+    const k = known[s.card.level ?? 2];
+    k[0]++;
+    if (first.rating >= 2) k[1]++;
+  }
+  const knownRate = (l: 1 | 2 | 3) =>
+    (known[l][1] + KNOWN_PRIOR[l] * KNOWN_PRIOR_WEIGHT) / (known[l][0] + KNOWN_PRIOR_WEIGHT);
 
   return {
     states,
@@ -137,6 +197,9 @@ export function derive(cards: Card[], events: AppEvent[]): Derived {
     settings,
     scheduler,
     domainCuriosity,
+    domainInterest,
+    knownByLevel: { 1: knownRate(1), 2: knownRate(2), 3: knownRate(3) },
+    games,
   };
 }
 

@@ -69,6 +69,9 @@ const ORDINALS = new Set([
   'birinci', 'ikinci', 'ucuncu', 'dorduncu', 'besinci', 'altinci', 'yedinci', 'sekizinci', 'dokuzuncu', 'onuncu',
 ]);
 
+const MONTHS = ['ocak', 'subat', 'mart', 'nisan', 'mayis', 'haziran', 'temmuz', 'agustos', 'eylul', 'ekim', 'kasim', 'aralik'];
+const monthOf = (normalized: string) => normalized.split(' ').find((w) => MONTHS.includes(w));
+
 /**
  * Harf hatası payı tanınmayan kelimeler: sayılar (1453, 44), Roma rakamları (II. Mehmed)
  * ve sıra sözcükleri (İkinci Dünya Savaşı). "1435" ≈ "1453" ya da "I" ≈ "II" yakın sayılmamalı.
@@ -101,6 +104,11 @@ export function matchAnswer(typed: string, answer: string, accept: string[] = []
   const candidates = [...variants(answer), ...accept].map(normalize).filter(Boolean);
 
   for (const c of candidates) if (c === t) return 'tam';
+
+  // "29 Mart 1453": yıl doğru olsa da ay yanlışsa yakın sayılmaz
+  const month = monthOf(t);
+  const months = candidates.map(monthOf).filter(Boolean);
+  if (month && months.length > 0 && !months.includes(month)) return 'farkli';
 
   const tKeys = keyTokens(t);
   for (const c of candidates) {
