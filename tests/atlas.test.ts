@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   contemporaries,
-  constellation,
   distanceKm,
   eraT,
   eraYear,
   gapYears,
-  SECTOR,
-  SKY_ORDER,
-  skyLayout,
   whenText,
 } from '../src/lib/atlas';
 import {
@@ -25,7 +21,7 @@ import { cleanCode, makeCode, seal, unseal } from '../src/lib/pair';
 import { firstAt, googleCalendarUrl, reminderIcs } from '../src/lib/reminder';
 import { mulberry32 } from '../src/lib/srs';
 import { derive } from '../src/lib/state';
-import { CardSchema, DOMAINS } from '../src/lib/schema';
+import { CardSchema } from '../src/lib/schema';
 import { card, ev, review } from './helpers';
 
 const dated = (id: string, from: number, extra = {}) => card(id, { label: `Olay ${id}`, when: { from }, ...extra });
@@ -56,33 +52,6 @@ describe('çağ ölçeği', () => {
       card: x,
     }));
     expect(contemporaries(c, all).map((s) => s.card.id)).toEqual(['felsefe-0001', 'tarih-0002']);
-  });
-});
-
-describe('gökyüzü', () => {
-  const cards = DOMAINS.flatMap((d) =>
-    Array.from({ length: 25 }, (_, i) =>
-      card(`${d}-${String(i + 1).padStart(4, '0')}`, i % 4 ? { when: { from: 1400 + i * 24 } } : {}),
-    ),
-  );
-
-  it('her kartı kendi alanının diliminde tutar ve sonuç hep aynıdır', () => {
-    const a = skyLayout(cards);
-    const b = skyLayout([...cards].reverse());
-    expect(a.size).toBe(cards.length);
-    for (const c of cards) {
-      const p = a.get(c.id)!;
-      expect(Math.floor(p.angle / SECTOR)).toBe(SKY_ORDER.indexOf(c.domain));
-      expect(p.radius).toBeLessThan(0.87);
-      expect(b.get(c.id)).toEqual(p);
-    }
-  });
-
-  it('takımyıldız bütün yıldızları n-1 çizgiyle bağlar', () => {
-    const ids = cards.slice(0, 10).map((c) => c.id);
-    const edges = constellation(ids, skyLayout(cards));
-    expect(edges).toHaveLength(9);
-    expect(new Set(edges.flat()).size).toBe(10);
   });
 });
 

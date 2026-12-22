@@ -55,6 +55,8 @@ const DEG = 180 / Math.PI;
 const graticule = geoGraticule10();
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 7;
+/** Kürenin çevresinde atmosfer ışıması için bırakılan pay */
+const RIM = 20;
 
 export function Globe({
   points = [],
@@ -156,7 +158,7 @@ export function Globe({
     const v = view.current;
     proj
       .rotate([-v.lon, -v.lat])
-      .scale((size / 2 - 6) * v.zoom)
+      .scale((size / 2 - RIM) * v.zoom)
       .translate([size / 2, size / 2]);
     return proj;
   };
@@ -175,43 +177,50 @@ export function Globe({
       const v = view.current;
       const p = setup();
       const path = geoPath(p, g);
-      const R = size / 2 - 6;
+      const R = size / 2 - RIM;
       const moving = !!fly.current || drag.current !== null || idle.current;
       const c = size / 2;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
+      // Atmosfer: güneşin geldiği sol üstte daha parlak
+      const air = g.createRadialGradient(c - 3, c - 4, R * 0.97, c, c, R + RIM);
+      air.addColorStop(0, 'rgba(140,190,255,0.75)');
+      air.addColorStop(0.3, 'rgba(105,155,255,0.28)');
+      air.addColorStop(1, 'rgba(90,130,255,0)');
+      g.fillStyle = air;
+      g.fillRect(0, 0, size, size);
       g.save();
       g.beginPath();
       g.arc(c, c, R, 0, 7);
       g.clip();
 
       const sea = g.createRadialGradient(c - R * 0.35, c - R * 0.4, R * 0.1, c, c, R * 1.05);
-      sea.addColorStop(0, '#3a74e6');
-      sea.addColorStop(0.55, '#1c4bb4');
-      sea.addColorStop(1, '#0c2666');
+      sea.addColorStop(0, '#1f3a78');
+      sea.addColorStop(0.55, '#101c45');
+      sea.addColorStop(1, '#070a1c');
       g.fillStyle = sea;
       g.fillRect(0, 0, size, size);
 
       g.beginPath();
       path(graticule);
-      g.strokeStyle = 'rgba(200,225,255,0.13)';
+      g.strokeStyle = 'rgba(190,210,255,0.09)';
       g.lineWidth = 0.8;
       g.stroke();
 
       g.beginPath();
       // Hareket ederken kaba kıyı yeter; durunca ayrıntılısı çizilir
       path(fine && !moving ? fine : coarse);
-      g.fillStyle = '#1f8f9d';
+      g.fillStyle = '#3f6284';
       g.fill();
-      g.strokeStyle = '#9defe8';
+      g.strokeStyle = '#b7d6f5';
       g.lineWidth = 0.9;
       g.stroke();
 
       // Küre gölgesi
       const shade = g.createRadialGradient(c - R * 0.3, c - R * 0.35, R * 0.35, c, c, R);
-      shade.addColorStop(0, 'rgba(6,18,60,0)');
-      shade.addColorStop(0.75, 'rgba(6,18,60,0.12)');
-      shade.addColorStop(1, 'rgba(6,18,60,0.5)');
+      shade.addColorStop(0, 'rgba(4,6,18,0)');
+      shade.addColorStop(0.75, 'rgba(4,6,18,0.2)');
+      shade.addColorStop(1, 'rgba(4,6,18,0.72)');
       g.fillStyle = shade;
       g.fillRect(0, 0, size, size);
 
@@ -244,7 +253,7 @@ export function Globe({
           } else {
             g.strokeStyle = '#ffffff';
             g.lineWidth = 1.2;
-            g.fillStyle = 'rgba(12,38,102,0.7)';
+            g.fillStyle = 'rgba(8,12,34,0.7)';
             g.beginPath();
             g.arc(x, y, 3.2, 0, 7);
             g.fill();
@@ -287,8 +296,8 @@ export function Globe({
 
       g.beginPath();
       g.arc(c, c, R, 0, 7);
-      g.strokeStyle = '#57d3d3';
-      g.lineWidth = 2;
+      g.strokeStyle = 'rgba(175,210,255,0.8)';
+      g.lineWidth = 1.2;
       g.stroke();
     };
 
@@ -357,7 +366,7 @@ export function Globe({
     d.moved += Math.hypot(dx, dy);
     if (d.moved < 5) return;
     const v = view.current;
-    const k = DEG / ((size / 2 - 6) * v.zoom);
+    const k = DEG / ((size / 2 - RIM) * v.zoom);
     v.lon = ((v.lon - (dx * k) / Math.max(0.35, Math.cos(v.lat / DEG)) + 540) % 360) - 180;
     v.lat = Math.max(-85, Math.min(85, v.lat + dy * k));
     dirty.current = true;
@@ -373,7 +382,7 @@ export function Globe({
     const box = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
-    if (Math.hypot(x - size / 2, y - size / 2) > size / 2 - 6) return;
+    if (Math.hypot(x - size / 2, y - size / 2) > size / 2 - RIM) return;
     const p = setup();
     if (onPick) {
       const ll = p.invert?.([x, y]);

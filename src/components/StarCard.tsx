@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { pct } from '../app/format';
+import { dueLabel, pct } from '../app/format';
 import { whenText } from '../lib/atlas';
-import { formatInterval } from '../lib/dates';
 import { DOMAIN_LABELS } from '../lib/schema';
 import type { CardState } from '../lib/state';
 import { IconX } from './Icons';
@@ -33,10 +32,10 @@ export function StarCard({
           {!isNew && card.when && ` · ${whenText(card.when)}`}
           {!isNew && card.where && ` · ${card.where.name}`}
         </p>
-        <h2>{isNew ? 'Bu yıldız henüz yanmadı' : (card.label ?? card.question)}</h2>
+        <h2>{isNew ? 'Bu yıldız henüz doğmadı' : (card.label ?? card.question)}</h2>
         <p>{big ? card.why : card.question}</p>
         {isNew ? (
-          <p className="muted small">Çalışırken karşına çıkınca yanacak.</p>
+          <p className="muted small">Şimdilik toz kuşağında. Çalışırken karşına çıkınca doğacak.</p>
         ) : big ? null : shown ? (
           <p>
             <strong>{card.answer}</strong>
@@ -57,7 +56,7 @@ export function StarCard({
               <span style={{ width: `${recall * 100}%` }} />
             </span>
             {pct(recall)} hatırlama olasılığı
-            {state.fsrs.due > now && `, ${formatInterval(state.fsrs.due.getTime() - now.getTime())} sonra sorulacak`}
+            {state.fsrs.due > now && `, ${dueLabel(state.fsrs.due, now)} sorulacak`}
           </p>
         )}
       </div>

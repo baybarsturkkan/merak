@@ -1,6 +1,7 @@
 import { DOMAINS, type Domain, type ReviewEvent } from './schema';
 import { cardPhase, type CardState, type Derived, type ReadingView } from './state';
-import { addDays, localDateKey, startOfDay, startOfWeek } from './dates';
+import { trials, type FSRS } from './srs';
+import { addDays, localDateKey, startOfWeek, studyDay, studyDayKey, studyDayStart } from './dates';
 
 export interface Rate {
   n: number;
@@ -25,28 +26,38 @@ export function trueRetention(
   since: Date,
   filter: (r: ReviewEvent) => boolean = () => true,
 ): Rate {
-  const seen = new Set<string>();
-  let n = 0;
-  let ok = 0;
   const from = since.getTime();
-  for (const r of reviews) {
-    const t = new Date(r.ts);
-    if (t.getTime() < from) continue;
-    const key = `${r.cardId}|${localDateKey(t)}`;
-    const seenToday = seen.has(key);
+  const tries = realTries(reviews).filter((r) => new Date(r.ts).getTime() >= from && filter(r));
+  return rate(tries.length, tries.filter(recalled).length);
+}
+
+/** Kartın o çalışma günündeki ilk hatırlama denemeleri (dakikalar önce okunan cevabı tekrarlamak sayılmaz) */
+function realTries(reviews: ReviewEvent[]): ReviewEvent[] {
+  const seen = new Set<string>();
+  return reviews.filter((r) => {
+    const key = `${r.cardId}|${studyDay(new Date(r.ts))}`;
+    if (seen.has(key)) return false;
     seen.add(key);
-    if (seenToday || r.phase !== 'tekrar' || !filter(r)) continue;
-    n++;
-    if (recalled(r)) ok++;
-  }
-  return rate(n, ok);
+    return r.phase === 'tekrar';
+  });
+}
+
+/** Hesabın beklediği ortalama hatırlama ile gerçekte olan */
+export function modelCheck(states: CardState[], f: FSRS): { n: number; expected: number; actual: number } | null {
+  const all = states.flatMap((s) => trials(f, s.reviews));
+  if (!all.length) return null;
+  return {
+    n: all.length,
+    expected: all.reduce((a, t) => a + t.expected, 0) / all.length,
+    actual: all.filter((t) => t.ok).length / all.length,
+  };
 }
 
 /** Kalibrasyon: "eminim" dediğinde gerçekte ne kadar doğru çıkıyorsun? */
 export function calibration(reviews: ReviewEvent[], since?: Date): Array<{ confidence: 1 | 2 | 3 } & Rate> {
   const from = since?.getTime() ?? 0;
   const acc = { 1: [0, 0], 2: [0, 0], 3: [0, 0] } as Record<1 | 2 | 3, [number, number]>;
-  for (const r of reviews) {
+  for (const r of realTries(reviews)) {
     if (!r.confidence || new Date(r.ts).getTime() < from) continue;
     acc[r.confidence][0]++;
     if (recalled(r)) acc[r.confidence][1]++;
@@ -92,11 +103,11 @@ export function domainBreakdown(d: Derived, now: Date): DomainRow[] {
 
 /** Önümüzdeki günlerde vadesi gelecek kart sayısı; ilk gün gecikmişleri de içerir */
 export function forecast(states: CardState[], now: Date, days = 14): Array<{ date: Date; count: number }> {
-  const today = startOfDay(now);
-  const out = Array.from({ length: days }, (_, i) => ({ date: addDays(today, i), count: 0 }));
+  const today = studyDay(now);
+  const out = Array.from({ length: days }, (_, i) => ({ date: studyDayStart(today + i), count: 0 }));
   for (const s of states) {
     if (s.isNew || s.suspended) continue;
-    const idx = Math.max(0, Math.floor((startOfDay(s.fsrs.due).getTime() - today.getTime()) / 86400000));
+    const idx = Math.max(0, studyDay(s.fsrs.due) - today);
     if (idx < days) out[idx].count++;
   }
   return out;
@@ -116,17 +127,29 @@ export function confidentErrors(reviews: ReviewEvent[], limit = 20): ReviewEvent
   return out;
 }
 
-/** Bugün ya da dün biten, arka arkaya çalışılan gün sayısı */
+/**
+ * Çalışılan günlerin serisi. Tek bir boş gün seriyi bozmaz: bir günü kaçırmak alışkanlığı geri
+ * götürmez (Lally ve ark., 2010), bozulan seri ise insanı bıraktırır (Silverman ve Barasch, 2023).
+ */
 export function streak(reviews: ReviewEvent[], now: Date): number {
-  const days = new Set(reviews.map((r) => localDateKey(new Date(r.ts))));
-  let cursor = startOfDay(now);
-  if (!days.has(localDateKey(cursor))) cursor = addDays(cursor, -1);
+  const days = new Set(reviews.map((r) => studyDay(new Date(r.ts))));
+  const today = studyDay(now);
   let n = 0;
-  while (days.has(localDateKey(cursor))) {
-    n++;
-    cursor = addDays(cursor, -1);
+  let missed = 0;
+  // Bugün henüz çalışılmadıysa eksik sayılmaz
+  for (let d = days.has(today) ? today : today - 1; missed < 2; d--) {
+    if (days.has(d)) {
+      n++;
+      missed = 0;
+    } else missed++;
   }
   return n;
+}
+
+/** Son N günde kaç gün çalışıldı */
+export function activeDays(reviews: ReviewEvent[], now: Date, days = 30): number {
+  const from = studyDay(now) - days;
+  return new Set(reviews.map((r) => studyDay(new Date(r.ts))).filter((d) => d > from)).size;
 }
 
 export function readingsThisWeek(readings: ReadingView[], now: Date): number {
@@ -148,10 +171,10 @@ export function readingsPerWeek(readings: ReadingView[], now: Date, weeks = 8): 
 /** Günlük tekrar sayıları (son N gün) */
 export function reviewsPerDay(reviews: ReviewEvent[], now: Date, days = 14): Array<{ date: Date; count: number }> {
   const counts = activityByDay(reviews);
-  const today = startOfDay(now);
+  const today = studyDay(now);
   return Array.from({ length: days }, (_, i) => {
-    const date = addDays(today, i - days + 1);
-    return { date, count: counts.get(localDateKey(date)) ?? 0 };
+    const date = studyDayStart(today + i - days + 1);
+    return { date, count: counts.get(studyDayKey(date)) ?? 0 };
   });
 }
 
@@ -168,11 +191,11 @@ export function typicalSeconds(reviews: ReviewEvent[]): { yeni: number; tekrar: 
   return { yeni: median('ontest', 60), tekrar: median('tekrar', 25) };
 }
 
-/** Son N günün her günü için tekrar sayısı (yerel tarih anahtarıyla) */
+/** Her çalışma günü için tekrar sayısı */
 export function activityByDay(reviews: ReviewEvent[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const r of reviews) {
-    const k = localDateKey(new Date(r.ts));
+    const k = studyDayKey(new Date(r.ts));
     counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   return counts;

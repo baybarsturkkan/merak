@@ -11,5 +11,4 @@ function useMedia(query: string): boolean {
   );
 }
 
-export const useDark = () => useMedia('(prefers-color-scheme: dark)');
 export const useReducedMotion = () => useMedia('(prefers-reduced-motion: reduce)');

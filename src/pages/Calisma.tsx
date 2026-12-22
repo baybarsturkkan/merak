@@ -1,26 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../app/context';
 import { go } from '../app/router';
-import { pct } from '../app/format';
+import { dueLabel, inDays, pct } from '../app/format';
 import { DOMAIN_LABELS } from '../lib/schema';
 import { introducedToday, type CardState } from '../lib/state';
 import {
   buildSession,
+  isDue,
   MAX_REPEATS_PER_SESSION,
   mulberry32,
-  previewIntervals,
-  REQUEUE_GAP,
+  preview,
+  recallNow,
   requeue,
   type FSRS,
   type QueueItem,
 } from '../lib/srs';
 import { matchAnswer, type MatchResult } from '../lib/match';
-import { formatInterval } from '../lib/dates';
-import { activityByDay } from '../lib/stats';
 import { IconCheck, IconUndo, IconWarn, IconX } from '../components/Icons';
 import { StudyFigure, preloadImages } from '../components/CardImage';
 import { Kunye } from '../components/Kunye';
 import { Sky } from '../components/Sky';
+import { HorizonStrip } from '../components/HorizonStrip';
+import { WhyInterval } from '../components/WhyInterval';
 
 type Level = 1 | 2 | 3;
 type Rating = 1 | 2 | 3 | 4;
@@ -47,18 +48,12 @@ const CONFIDENCE: ReadonlyArray<{ v: Level; label: string; hint?: string }> = [
   { v: 3, label: 'Eminim', hint: 'kesin biliyorum' },
 ];
 
-const GRADES: Array<{ v: Rating; label: string; cls?: string }> = [
-  { v: 1, label: 'Bilemedim', cls: 'again' },
-  { v: 2, label: 'Zorlandım' },
-  { v: 3, label: 'Bildim' },
-  { v: 4, label: 'Çok kolay' },
+/** Hatırlananın üç derecesi; "Zorlanarak" da doğru cevaptır, yanlışa verilirse bütün süreler şişer */
+const RECALLED: Array<{ v: Rating; label: string }> = [
+  { v: 2, label: 'Zorlanarak' },
+  { v: 3, label: 'Düşünerek' },
+  { v: 4, label: 'Hemen' },
 ];
-
-/** Yeni kartta en yüksek not “zaten biliyordum” demektir: kart günler sonra ilk kez sorulur */
-const NEW_GRADES: typeof GRADES = [...GRADES.slice(0, 3), { v: 4, label: 'Zaten biliyordum' }];
-
-/** Seçenekli kartta doğru cevap şansa da tutabilir */
-const LUCKY_GRADES: typeof GRADES = [{ v: 1, label: 'Şansa tuttu', cls: 'again' }, ...GRADES.slice(1)];
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -85,15 +80,19 @@ export function Calisma() {
     repeats: Record<string, number>;
   } | null>(null);
   const [round, setRound] = useState(0);
+  /** Oturum başındaki hatırlama olasılıkları: şeritte ve özette yıldızların nereden kalktığı */
+  const [before, setBefore] = useState<ReadonlyMap<string, number>>(new Map());
 
   useEffect(() => {
     // İlk indirme bitmeden sıra kurulmasın (önbellek boşken kartlar henüz gelmemiştir)
     if (queue || !data || loading) return;
     const now = new Date();
     const remaining = Math.max(0, data.settings.newPerDay - introducedToday(data.reviews, now));
+    setBefore(new Map(data.states.map((s) => [s.card.id, recallNow(s, data.scheduler, now)])));
     setQueue(
       buildSession(data.states, {
         now,
+        scheduler: data.scheduler,
         newRemaining: remaining,
         domainCuriosity: data.domainInterest,
         knownByLevel: data.knownByLevel,
@@ -159,7 +158,22 @@ export function Calisma() {
     );
 
   if (queue.length === 0) return <NothingDue onExit={finish} />;
-  if (done) return <Summary results={results} onExit={finish} onUndo={undo ? takeBack : undefined} />;
+  if (done)
+    return (
+      <Summary
+        results={results}
+        before={before}
+        onExit={finish}
+        onUndo={undo ? takeBack : undefined}
+        onAgain={() => {
+          setQueue(null);
+          setIndex(0);
+          setRepeats({});
+          setResults([]);
+          setUndo(null);
+        }}
+      />
+    );
 
   const item = queue[index];
   const state = data.byId.get(item.cardId);
@@ -178,35 +192,31 @@ export function Calisma() {
       ms: o.ms,
     });
     if (saved) {
-      const label = GRADES.find((g) => g.v === o.rating)!.label;
+      const label = RECALLED.find((g) => g.v === o.rating)?.label ?? 'Bilemedim';
       setUndo({ eventId: saved.id, label, queue, index, repeats });
     }
     setResults((r) => [...r, o]);
-    const confidentError = o.rating === 1 && o.confidence === 3;
     if (o.rating === 1 && (repeats[o.cardId] ?? 0) < MAX_REPEATS_PER_SESSION) {
-      setQueue(
-        requeue(
-          queue,
-          index,
-          { ...item, isNew: false },
-          confidentError ? REQUEUE_GAP.confidentError : REQUEUE_GAP.normal,
-        ),
-      );
+      setQueue(requeue(queue, index, { ...item, isNew: false }));
       setRepeats((r) => ({ ...r, [o.cardId]: (r[o.cardId] ?? 0) + 1 }));
     }
-    if (confidentError) setToast('Emin olduğun bir hataydı. Bu kart birazdan yeniden gelecek.');
+    if (o.rating === 1 && o.confidence === 3) setToast('Emin olduğun bir hataydı. Bu kart yarın da sorulacak.');
     advance();
   };
 
   return (
     <div className="session">
       <div className="session-top">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={finish} aria-label="Oturumu bitir">
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          // Yarıda bırakılan oturumun da özeti var
+          onClick={() => (results.length ? setIndex(queue.length) : finish())}
+          aria-label="Oturumu bitir"
+        >
           <IconX width={18} height={18} /> Bitir
         </button>
-        <div className="meter" aria-hidden>
-          <span style={{ width: `${(index / queue.length) * 100}%` }} />
-        </div>
+        <HorizonStrip queue={queue} index={index} before={before} results={results} data={data} />
         <span className="count">
           {index + 1} / {queue.length}
         </span>
@@ -286,9 +296,10 @@ function CardRunner({
   const stepRef = useRef<'soru' | 'cevap'>('soru');
   const gradedRef = useRef(false);
   const options = useMemo(() => (card.options ? shuffle(card.options) : []), [card.options]);
+  const now = useMemo(() => new Date(), [step]);
   const previews = useMemo(
-    () => (step === 'cevap' ? previewIntervals(scheduler, state.fsrs, new Date()) : null),
-    [step, scheduler, state.fsrs],
+    () => (step === 'cevap' ? preview(scheduler, state, now, isNew ? undefined : (level ?? undefined)) : null),
+    [step, scheduler, state, now, isNew, level],
   );
 
   const match: MatchResult = isChoice
@@ -335,13 +346,8 @@ function CardRunner({
     });
   };
 
-  const gradeChoices: Array<{ v: Rating; label: string; cls?: string }> = isChoice
-    ? match === 'tam'
-      ? LUCKY_GRADES
-      : [{ v: 1, label: 'Anladım, devam', cls: 'again' }]
-    : isNew
-      ? NEW_GRADES
-      : GRADES;
+  const wrongChoice = isChoice && match !== 'tam';
+  const missLabel = wrongChoice ? 'Anladım, devam' : isChoice ? 'Şansa tuttu' : isNew ? 'Bilmiyordum' : 'Hatırlamadım';
 
   // Klavye: 1-3 güven/merak, cevaptan sonra 1-4 not
   useEffect(() => {
@@ -362,8 +368,7 @@ function CardRunner({
         reveal(n as Level);
       } else if (stepRef.current === 'cevap' && n >= 1 && n <= 4) {
         e.preventDefault();
-        const g = gradeChoices.find((x) => x.v === n) ?? (gradeChoices.length === 1 ? gradeChoices[0] : undefined);
-        if (g) grade(g.v);
+        grade(wrongChoice ? 1 : (n as Rating));
       }
     };
     window.addEventListener('keydown', onKey);
@@ -481,8 +486,8 @@ function CardRunner({
               <div className="callout callout-warn" role="alert">
                 <IconWarn />
                 <span>
-                  <strong>Emin olduğun bir hata.</strong> Böyle hatalar düzeltildiğinde en iyi hatırlananlardır.
-                  Açıklamayı dikkatle oku.
+                  <strong>Emin olduğun bir hata.</strong> Şaşırdığın düzeltme iyi akılda kalır, ama pekişmezse eski
+                  yanlış geri gelir. Açıklamayı oku; yarın yine soracağız.
                 </span>
               </div>
             )}
@@ -491,29 +496,37 @@ function CardRunner({
 
             <Kunye card={card} all={all} />
 
-            <div className="stack grade-bar" style={{ gap: 8 }}>
-              <span className="prompt-label">
-                {isChoice ? (match === 'tam' ? 'Doğru! Ne kadar kolaydı?' : 'Yanlış seçenek.') : 'Ne kadar hatırladın?'}
-                <span className="muted"> Altındaki süre, kartın yeniden sorulacağı zaman.</span>
-              </span>
-              <div className={`grades${gradeChoices.length === 2 ? ' two' : gradeChoices.length === 1 ? ' one' : ''}`}>
-                {gradeChoices.map((g) => (
-                  <button
-                    key={g.v}
-                    type="button"
-                    className={`grade ${g.cls ?? ''}${suggested === g.v ? ' suggested' : ''}`}
-                    onClick={() => grade(g.v)}
-                    aria-label={previews ? `${g.label}, ${previews[g.v]} sonra yeniden sorulur` : undefined}
-                  >
-                    <kbd className="key" aria-hidden>
-                      {g.v}
-                    </kbd>
-                    {g.label}
-                    {previews && <small>{previews[g.v]} sonra</small>}
-                  </button>
-                ))}
+            {previews && (
+              <div className="grade-bar">
+                <div className={`grades${wrongChoice ? ' one' : ''}`}>
+                  <div className="grade-miss">
+                    <GradeButton
+                      v={1}
+                      label={missLabel}
+                      when="birazdan yine"
+                      suggested={suggested === 1}
+                      onGrade={grade}
+                    />
+                  </div>
+                  {!wrongChoice && (
+                    <fieldset className="grade-hits">
+                      <legend>{isNew || isChoice ? 'Biliyordum' : 'Hatırladım'}</legend>
+                      {RECALLED.map((g) => (
+                        <GradeButton
+                          key={g.v}
+                          v={g.v}
+                          label={g.label}
+                          when={inDays(previews[g.v].days)}
+                          suggested={suggested === g.v}
+                          onGrade={grade}
+                        />
+                      ))}
+                    </fieldset>
+                  )}
+                </div>
+                {!wrongChoice && <WhyInterval state={state} scheduler={scheduler} now={now} previews={previews} />}
               </div>
-            </div>
+            )}
           </>
         )}
 
@@ -569,9 +582,43 @@ function CardRunner({
   );
 }
 
+function GradeButton({
+  v,
+  label,
+  when,
+  suggested,
+  onGrade,
+}: {
+  v: Rating;
+  label: string;
+  /** Kartın yeniden sorulacağı zaman */
+  when: string;
+  suggested: boolean;
+  onGrade: (v: Rating) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`grade${v === 1 ? ' again' : ''}${suggested ? ' suggested' : ''}`}
+      onClick={() => onGrade(v)}
+      aria-label={`${label}, ${when} sorulur`}
+    >
+      <kbd className="key" aria-hidden>
+        {v}
+      </kbd>
+      {label}
+      <small>{when}</small>
+    </button>
+  );
+}
+
 function YourAnswer({ typed, match, isNew }: { typed: string; match: MatchResult; isNew: boolean }) {
   if (match === 'bos') {
-    return <p className="muted small">{isNew ? 'Tahmin yazmadın.' : 'Aklından söyledin. Kendini dürüstçe notla.'}</p>;
+    return (
+      <p className="muted small">
+        {isNew ? 'Tahmin yazmadın.' : 'Aklından söyledin. Aynı şeyi söylediysen hatırladın; “neredeyse” sayılmaz.'}
+      </p>
+    );
   }
   const badge =
     match === 'tam' ? (
@@ -600,10 +647,10 @@ function NothingDue({ onExit }: { onExit: () => void }) {
   return (
     <div className="session">
       <div className="study-card empty">
-        <h2>Şu an sönen yıldız yok</h2>
+        <h2>Şu an düşen yıldız yok</h2>
         <p>
           {next
-            ? `Sıradaki tekrar ${formatInterval(next.fsrs.due.getTime() - now.getTime())} sonra.`
+            ? `Sıradaki tekrar ${dueLabel(next.fsrs.due, now)}.`
             : 'Bugünkü yeni kart hakkını kullandın.'}{' '}
           Bu arada bir oyun oyna ya da bir şey oku.
         </p>
@@ -623,7 +670,19 @@ function NothingDue({ onExit }: { onExit: () => void }) {
   );
 }
 
-function Summary({ results, onExit, onUndo }: { results: Outcome[]; onExit: () => void; onUndo?: () => void }) {
+function Summary({
+  results,
+  before,
+  onExit,
+  onUndo,
+  onAgain,
+}: {
+  results: Outcome[];
+  before: ReadonlyMap<string, number>;
+  onExit: () => void;
+  onUndo?: () => void;
+  onAgain: () => void;
+}) {
   const { data, now } = useApp();
   const [selected, setSelected] = useState<string | null>(null);
   const firstTry = new Map<string, Outcome>();
@@ -633,15 +692,13 @@ function Summary({ results, onExit, onUndo }: { results: Outcome[]; onExit: () =
   const fresh = [...firstTry.values()].filter((r) => r.isNew).length;
   const confident = results.filter((r) => r.rating === 1 && r.confidence === 3);
   const studied = useMemo(() => new Set(results.map((r) => r.cardId)), [results]);
-  const activity = useMemo(() => activityByDay(data?.reviews ?? []), [data?.reviews]);
   // Oturumun bittiği an: az önce çalışılan kartların tazelenmiş hâli görünsün
   const at = useMemo(() => new Date(), []);
-  const sentence = [
-    recalls.length > 0 && `${recalls.length} yıldız yeniden parladı`,
-    fresh > 0 && `${fresh} yeni yıldız yandı`,
-  ]
+  const saved = recalls.filter((r) => data && !isDue(data.byId.get(r.cardId)!, at)).length;
+  const sentence = [saved > 0 && `${saved} yıldız kurtuldu`, fresh > 0 && `${fresh} yeni yıldız doğdu`]
     .filter(Boolean)
     .join(', ');
+  const left = data?.states.filter((s) => isDue(s, at > now ? at : now)).length ?? 0;
   const star = selected ? data?.byId.get(selected)?.card : undefined;
 
   return (
@@ -651,9 +708,8 @@ function Summary({ results, onExit, onUndo }: { results: Outcome[]; onExit: () =
           <Sky
             states={data.states}
             scheduler={data.scheduler}
-            now={at > now ? at : now}
             at={at > now ? at : now}
-            activity={activity}
+            from={before}
             selected={selected}
             spotlight={studied}
             onSelect={setSelected}
@@ -679,7 +735,7 @@ function Summary({ results, onExit, onUndo }: { results: Outcome[]; onExit: () =
           {confident.length > 0 && (
             <div className="stack">
               <h2>Emin olup yanıldıkların</h2>
-              <p className="sub">En iyi düzelen hatalar bunlardır; yakında yine sorulacaklar.</p>
+              <p className="sub">Yarın bir kez daha sorulacaklar: doğrusu pekişmezse eski yanlış geri gelir.</p>
               <ul className="plain">
                 {confident.map((c, i) => {
                   const card = data?.byId.get(c.cardId)?.card;
@@ -691,6 +747,14 @@ function Summary({ results, onExit, onUndo }: { results: Outcome[]; onExit: () =
                 })}
               </ul>
             </div>
+          )}
+          {left > 0 && (
+            <p>
+              {left} yıldız hâlâ düşüyor.{' '}
+              <button type="button" className="link-btn" onClick={onAgain}>
+                Bir tur daha
+              </button>
+            </p>
           )}
           <div className="row">
             <button type="button" className="btn btn-primary btn-lg" onClick={onExit}>

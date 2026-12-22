@@ -1,71 +1,162 @@
-import {
-  createEmptyCard,
-  fsrs,
-  generatorParameters,
-  State,
-  type Card as FsrsCard,
-  type FSRS,
-  type Grade as FsrsGrade,
-} from 'ts-fsrs';
+import { fsrs, generatorParameters, get_fuzz_range, State, type FSRS } from 'ts-fsrs';
 import type { Domain, ReviewEvent } from './schema';
 import type { CardState } from './state';
-import { formatInterval, startOfDay } from './dates';
+import { studyDay, studyDayStart } from './dates';
+import { hash01 } from './orbit';
 
 export { State };
-export type { FsrsCard, FSRS };
+export type { FSRS };
 
+/** Unutma ve pekişme formülleri FSRS-6'dan gelir; takvimi aşağıdaki kurallar kurar */
 export function makeScheduler(retention: number): FSRS {
-  return fsrs(
-    generatorParameters({
-      request_retention: retention,
-      enable_fuzz: true,
-      enable_short_term: true,
-    }),
-  );
+  return fsrs(generatorParameters({ request_retention: retention, enable_fuzz: false, enable_short_term: true }));
+}
+
+/** Bir kartın hafızadaki hâli; saklanmaz, olaylardan hesaplanır */
+export interface Memory {
+  /** New: hiç görülmedi · Learning/Relearning: son denemede bilinemedi · Review: hatırlandı */
+  state: State;
+  due: Date;
+  last: Date | null;
+  /** Hatırlama olasılığının %90'a indiği gün sayısı */
+  stability: number;
+  /** 1–10 */
+  difficulty: number;
+  reps: number;
+  lapses: number;
+  /** Emin olunup yanılınan son çalışma günü */
+  sureErrorDay?: number;
+}
+
+const FRESH: Memory = {
+  state: State.New,
+  due: new Date(0),
+  last: null,
+  stability: 0,
+  difficulty: 0,
+  reps: 0,
+  lapses: 0,
+};
+
+const MAX_INTERVAL = 36500;
+
+export interface Answer {
+  rating: 1 | 2 | 3 | 4;
+  confidence?: 1 | 2 | 3;
 }
 
 /**
- * Bir kartın tüm tekrarlarını zaman sırasıyla FSRS'ten geçirir.
+ * Bir cevaptan sonra kartın yeni hâli.
+ *
+ * Hafıza formülleri FSRS-6'nındır. Takvim kuralları:
+ * 1. En kısa ara ertesi çalışma günüdür. Dakikalık adımlar yok: aynı gün üst üste tekrar kalıcılığa
+ *    az katar, araya uyku girince aynı emek çok daha iyi tutar (Mazza ve ark., 2016).
+ * 2. Bilinemeyen kart hemen beklemede kalır; o oturumda bir kez hatırlanınca takvime girer
+ *    (Rawson ve ark., 2018: ilk gün üç kez yerine bir kez hatırlamak, sonraki tekrarlardan sonra fark etmez).
+ * 3. Emin olunup yanılınan kart ertesi gün yoklanır: düzeltme unutulursa eski yanlış geri gelir
+ *    (Butler, Fazio ve Marsh, 2011).
+ */
+export function step(f: FSRS, m: Memory, at: Date, a: Answer, cardId: string): Memory {
+  const day = studyDay(at);
+  const elapsed = m.last ? Math.max(0, day - studyDay(m.last)) : 0;
+  const before = m.reps > 0 ? { stability: m.stability, difficulty: m.difficulty } : null;
+  const after = f.next_state(before, elapsed, a.rating);
+  const sureErrorDay = a.rating === 1 && a.confidence === 3 ? day : m.sureErrorDay;
+  const base = { ...after, last: at, reps: m.reps + 1, sureErrorDay };
+  if (a.rating === 1) {
+    const learned = m.state === State.Review;
+    return {
+      ...base,
+      state: learned || m.state === State.Relearning ? State.Relearning : State.Learning,
+      due: at,
+      lapses: m.lapses + (learned ? 1 : 0),
+    };
+  }
+  const days = sureErrorDay === day ? 1 : interval(f, before, elapsed, a.rating, after.stability, cardId, m.reps);
+  return { ...base, state: State.Review, due: studyDayStart(day + days), lapses: m.lapses };
+}
+
+/** Hatırlama olasılığının hedefe ineceği gün; zor ≤ normal ≤ kolay sırası korunur */
+function interval(
+  f: FSRS,
+  before: { stability: number; difficulty: number } | null,
+  elapsed: number,
+  rating: 2 | 3 | 4,
+  stability: number,
+  cardId: string,
+  reps: number,
+): number {
+  const raw = (s: number) => f.next_interval(s, elapsed);
+  let days: number = raw(stability);
+  if (rating === 2) days = Math.min(days, raw(f.next_state(before, elapsed, 3).stability));
+  if (days < 3) return days;
+  // Aynı gün öğrenilen kartlar hep birlikte dönmesin diye küçük bir oynama; karta bağlı, bu yüzden
+  // düğmede yazan süre ile gerçekleşen süre aynıdır
+  const { min_ivl, max_ivl } = get_fuzz_range(days, elapsed, MAX_INTERVAL);
+  return Math.floor(hash01(`${cardId}|${reps}`) * (max_ivl - min_ivl + 1)) + min_ivl;
+}
+
+/**
+ * Bir kartın tüm tekrarlarını zaman sırasıyla oynatır.
  * Durum dosyada tutulmaz; her yüklemede olaylardan yeniden hesaplanır.
  */
-export function replay(f: FSRS, reviews: ReviewEvent[]): FsrsCard {
-  if (reviews.length === 0) return createEmptyCard(new Date(0));
-  let card = createEmptyCard(new Date(reviews[0].ts));
-  let last = 0;
+export function replay(f: FSRS, reviews: ReviewEvent[], cardId = reviews[0]?.cardId ?? ''): Memory {
+  let m = FRESH;
   for (const r of reviews) {
     // Cihaz saatleri farklıysa geriye giden zamanı ileri al
-    const t = Math.max(new Date(r.ts).getTime(), last);
-    last = t;
-    card = f.next(card, new Date(t), r.rating as FsrsGrade).card;
+    const t = Math.max(new Date(r.ts).getTime(), m.last?.getTime() ?? 0);
+    m = step(f, m, new Date(t), r, cardId);
   }
-  return card;
+  return m;
 }
 
-/**
- * Kart bugün sorulmalı mı? Aralığı bir gün ve üstü olan kartlar saate değil güne bakar:
- * akşam 23:00'te vadesi dolacak kart, o akşam 20:00'deki oturuma girer (yoksa ertesi güne kalırdı).
- * Öğrenme adımları (1–10 dk) saatiyle beklenir.
- */
-export function isDue(s: CardState, now: Date): boolean {
-  if (s.isNew || s.suspended) return false;
-  if (s.fsrs.due <= now) return true;
-  return s.fsrs.state === State.Review && startOfDay(s.fsrs.due) <= startOfDay(now);
+/** Bir hatırlama denemesi: hesabın beklediği olasılık ve gerçekte ne olduğu */
+export interface Trial {
+  ts: string;
+  expected: number;
+  ok: boolean;
 }
 
-/** Şu an hatırlama olasılığı (0–1); gökyüzündeki yıldızın parlaklığı */
-export function recallNow(s: CardState, scheduler: FSRS, at: Date): number {
-  if (s.isNew) return 0;
-  return scheduler.get_retrievability(s.fsrs, at, false);
-}
-
-/** Not düğmelerinde gösterilecek sonraki aralıklar */
-export function previewIntervals(f: FSRS, card: FsrsCard, now: Date): Record<1 | 2 | 3 | 4, string> {
-  const p = f.repeat(card, now);
-  const out = {} as Record<1 | 2 | 3 | 4, string>;
-  for (const g of [1, 2, 3, 4] as const) {
-    out[g] = formatInterval(p[g as FsrsGrade].card.due.getTime() - now.getTime());
+/** Kartın günler sonra yapılan denemeleri; hesabın tutup tutmadığını ölçmek için */
+export function trials(f: FSRS, reviews: ReviewEvent[]): Trial[] {
+  const out: Trial[] = [];
+  let m = FRESH;
+  for (const r of reviews) {
+    const at = new Date(Math.max(new Date(r.ts).getTime(), m.last?.getTime() ?? 0));
+    if (m.last && studyDay(at) > studyDay(m.last)) out.push({ ts: r.ts, expected: recallAt(f, m, at), ok: r.rating >= 2 });
+    m = step(f, m, at, r, r.cardId);
   }
   return out;
+}
+
+/** Kart şimdi sorulmalı mı? Vade, çalışma gününün başına yazıldığı için saat karşılaştırması yeter. */
+export function isDue(s: CardState, now: Date): boolean {
+  return !s.isNew && !s.suspended && s.fsrs.due <= now;
+}
+
+function recallAt(f: FSRS, m: Memory, at: Date): number {
+  if (!m.last) return 0;
+  return f.forgetting_curve(Math.max(0, studyDay(at) - studyDay(m.last)), m.stability);
+}
+
+/** Verilen anda hatırlama olasılığı (0–1); yıldızın parlaklığı ve karadeliğe uzaklığı */
+export function recallNow(s: CardState, f: FSRS, at: Date): number {
+  return s.isNew ? 0 : recallAt(f, s.fsrs, at);
+}
+
+export interface Preview {
+  /** Kaç gün sonra sorulacak; 0: bu oturumda yeniden */
+  days: number;
+  stability: number;
+}
+
+/** Not düğmelerinin her biri ne yapar */
+export function preview(f: FSRS, s: CardState, now: Date, confidence?: 1 | 2 | 3): Record<1 | 2 | 3 | 4, Preview> {
+  const of = (rating: 1 | 2 | 3 | 4): Preview => {
+    const m = step(f, s.fsrs, now, { rating, confidence }, s.card.id);
+    return { days: rating === 1 ? 0 : studyDay(m.due) - studyDay(now), stability: m.stability };
+  };
+  return { 1: of(1), 2: of(2), 3: of(3), 4: of(4) };
 }
 
 /** Tekrarlanabilir rastgelelik (testler ve kararlı oturumlar için) */
@@ -175,23 +266,38 @@ export interface QueueItem {
 
 export interface SessionOptions {
   now: Date;
+  scheduler: FSRS;
   /** Bugün için kalan yeni kart hakkı */
   newRemaining: number;
-  reviewLimit?: number;
   domainCuriosity: Partial<Record<Domain, number>>;
   knownByLevel?: Record<1 | 2 | 3, number>;
   rng: () => number;
 }
 
-/** Bugünkü oturum: vadesi gelen tekrarlar + merak ağırlıklı yeni kartlar, alanlar karışık */
+/**
+ * Bir turdaki en çok kart (yaklaşık yarım saat). Uzun bir aradan sonra yüzlerce kart tek oturuma
+ * yığılmasın; kalanlar sonraki tura kalır.
+ */
+export const TOUR = 30;
+
+/** Bu turda kaç tekrar, kaç yeni kart var; tekrarlar bitmeden yeni kart eklenmez */
+export function tourSize(due: number, fresh: number): { reviews: number; fresh: number } {
+  const reviews = Math.min(due, TOUR);
+  return { reviews, fresh: Math.min(fresh, TOUR - reviews) };
+}
+
+/** Oturum: unutulmaya en yakın tekrarlar + merak ağırlıklı yeni kartlar, alanlar karışık */
 export function buildSession(states: CardState[], opts: SessionOptions): QueueItem[] {
-  const due = states
+  const all = states
     .filter((s) => isDue(s, opts.now))
-    .sort((a, b) => a.fsrs.due.getTime() - b.fsrs.due.getTime())
-    .slice(0, opts.reviewLimit ?? 200);
+    .map((s) => ({ s, recall: recallNow(s, opts.scheduler, opts.now) }))
+    .sort((a, b) => a.recall - b.recall)
+    .map((x) => x.s);
+  const size = tourSize(all.length, opts.newRemaining);
+  const due = all.slice(0, size.reviews);
   const fresh = pickNewCards(
     states.filter((s) => s.isNew && !s.suspended),
-    opts.newRemaining,
+    size.fresh,
     opts.domainCuriosity,
     opts.rng,
     opts.knownByLevel,
@@ -213,14 +319,20 @@ export function buildSession(states: CardState[], opts: SessionOptions): QueueIt
   return interleave(merged, (q) => q.domain);
 }
 
-/** "Bilemedim" denen kartı birkaç kart sonra yeniden sıraya ekler */
-export function requeue<T>(queue: T[], currentIndex: number, item: T, gap: number): T[] {
+/**
+ * Bilinemeyen kart kaç kart sonra yeniden gelsin? Oturum içindeki ara uzadıkça hatırlamak zorlaşır ve
+ * daha çok işe yarar (Pyc ve Rawson, 2009); 8 kart yaklaşık beş dakikadır.
+ */
+export const REQUEUE_GAP = 8;
+/** Araya bu kadar kart girmeyecekse yeniden sormak ezber değil yankı olur; kart sonraki oturuma kalır */
+export const MIN_REQUEUE_GAP = 2;
+export const MAX_REPEATS_PER_SESSION = 3;
+
+/** Bilinemeyen kartı sıraya yeniden ekler; yeterli ara kalmadıysa sırayı değiştirmez */
+export function requeue<T>(queue: T[], currentIndex: number, item: T): T[] {
+  const left = queue.length - currentIndex - 1;
+  if (left < MIN_REQUEUE_GAP) return queue;
   const q = [...queue];
-  const pos = Math.min(q.length, currentIndex + 1 + gap);
-  q.splice(pos, 0, item);
+  q.splice(currentIndex + 1 + Math.min(left, REQUEUE_GAP), 0, item);
   return q;
 }
-
-/** Normal hata için ara, emin olunan hata için daha kısa ara */
-export const REQUEUE_GAP = { normal: 4, confidentError: 2 } as const;
-export const MAX_REPEATS_PER_SESSION = 3;

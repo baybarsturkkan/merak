@@ -3,6 +3,7 @@ import { useApp } from '../app/context';
 import { dueLabel, num, pct } from '../app/format';
 import { DOMAINS, DOMAIN_LABELS, type Domain } from '../lib/schema';
 import { cardPhase, PHASE_LABELS, type CardPhase, type CardState } from '../lib/state';
+import { recallNow } from '../lib/srs';
 import { normalize } from '../lib/match';
 import { CardImage } from '../components/CardImage';
 
@@ -169,9 +170,11 @@ function CardRow({ s, now, open, onToggle }: { s: CardState; now: Date; open: bo
                 <dt>Kararlılık</dt>
                 <dd>{s.fsrs.stability.toFixed(1).replace('.', ',')} gün</dd>
                 <dt>Hatırlanabilirlik</dt>
-                <dd>{pct(data?.scheduler.get_retrievability(s.fsrs, now, false))}</dd>
+                <dd>{pct(data && recallNow(s, data.scheduler, now))}</dd>
                 <dt>Sonraki</dt>
-                <dd>{s.fsrs.due.toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+                <dd>
+                  {dueLabel(s.fsrs.due, now)} ({s.fsrs.due.toLocaleDateString('tr-TR', { dateStyle: 'medium' })})
+                </dd>
               </>
             )}
             {s.flag && (

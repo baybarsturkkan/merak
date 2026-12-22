@@ -141,27 +141,24 @@ export const IconSpark = (p: P) => (
   </svg>
 );
 
-/** Uygulama logosu: çini tabakta, kuyruğu takımyıldız olan soru işareti */
+/** Uygulama logosu: karadeliğin çevresindeki ışık bir soru işareti çizer, noktası bir yıldızdır */
 export const Logo = (p: P) => (
-  <svg viewBox="0 0 512 512" aria-hidden {...p}>
-    <circle cx="256" cy="256" r="256" fill="#1c4bb4" />
-    <circle cx="256" cy="256" r="222" fill="none" stroke="#57d3d3" strokeWidth="12" />
+  <svg viewBox="106 50 300 424" aria-hidden {...p}>
+    <defs>
+      <linearGradient id="merak-disk" x1="0" y1="0" x2="1" y2="0.6">
+        <stop offset="0" stopColor="#fff3df" />
+        <stop offset="0.45" stopColor="#ffb45e" />
+        <stop offset="1" stopColor="#e4581f" />
+      </linearGradient>
+    </defs>
+    <circle cx="256" cy="194" r="92" fill="#000" />
     <path
-      d="M172 200 L222 134 L306 146 L340 214 L262 268 L256 326"
+      d="M144 194 A112 112 0 1 1 256 306 L256 348"
       fill="none"
-      stroke="#cfe0ff"
-      strokeWidth="16"
+      stroke="url(#merak-disk)"
+      strokeWidth="52"
       strokeLinecap="round"
-      strokeLinejoin="round"
     />
-    <g fill="#fff">
-      <circle cx="172" cy="200" r="24" />
-      <circle cx="222" cy="134" r="18" />
-      <circle cx="306" cy="146" r="22" />
-      <circle cx="340" cy="214" r="18" />
-      <circle cx="262" cy="268" r="22" />
-      <circle cx="256" cy="326" r="16" />
-    </g>
-    <circle cx="256" cy="394" r="30" fill="#ff8b70" />
+    <path d="M256 382 L268 412 L298 424 L268 436 L256 466 L244 436 L214 424 L244 412 Z" fill="var(--text, #fff)" />
   </svg>
 );

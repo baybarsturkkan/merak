@@ -1,13 +1,13 @@
 # Merak
 
-Bilimsel bulgulara dayalı, ücretsiz bir genel kültür uygulaması. Bildiklerin bir gökyüzü olur: her kart bir yıldız, parlaklığı o bilgiyi şu an hatırlama olasılığın. Tekrar etmezsen yıldızlar söner. Telefonda ve bilgisayarda çalışır, cihazlar arasında senkron olur, çevrimdışı da açılır.
+Bilimsel bulgulara dayalı, ücretsiz bir genel kültür uygulaması. Bildiklerin bir gökyüzü olur: her kart bir yıldız, ortadaki karadelik ise unutmak. Tekrar etmediğin yıldız karadeliğe kayar, tekrar edince yörüngesine döner. Telefonda ve bilgisayarda çalışır, cihazlar arasında senkron olur, çevrimdışı da açılır.
 
 **Uygulama:** https://baybarsturkkan.github.io/merak/
 
 ## Neler var?
 
-- **Gökyüzü:** kartların alanına, çağına ve hatırlama olasılığına göre dizildiği ana sayfa. “Hiç çalışmazsan” çubuğu yıldızların nasıl söneceğini gösterir.
-- **Çalışma:** önce tahmin, sonra cevap, “neden?” ve künye: olay ne zaman, nerede oldu, o sırada dünyada başka ne vardı.
+- **Gökyüzü:** kartların alanına ve o anki hatırlama olasılığına göre dizildiği ana sayfa. “Hiç çalışmazsan” çubuğu yıldızların karadeliğe nasıl düşeceğini gösterir. Karadeliğin görüntüsü ışığın bükülmesi hesaplanarak çizilir.
+- **Çalışma:** önce tahmin, sonra cevap, “neden?” ve künye: olay ne zaman, nerede oldu, o sırada dünyada başka ne vardı. Her notun altında kartın hangi gün geri geleceği yazar; “Neden bu süreler?” hesabı gösterir.
 - **Atlas:** kartların dönen küredeki yeri ve çağlar arasında zaman yolculuğu.
 - **Oyunlar:** Yakın plan (ayrıntıdan görseli tanı), Zaman çizgisi (olayları sıraya diz), Nerede? (kürede yerini göster). Oyunlar tekrar zamanlarını değiştirmez.
 - **Okuma günlüğü, Rehber ve İstatistik.**
@@ -20,14 +20,15 @@ Bilimsel bulgulara dayalı, ücretsiz bir genel kültür uygulaması. Bildikleri
 |---|---|
 | Kendini test etmek yeniden okumaktan iyi | Cevabı görmeden önce yazıyor ya da aklından söylüyorsun |
 | Bildiğini desteden atmak zararlı | Kart silinmez; FSRS onu giderek seyrekleştirir |
-| Tekrarlar aylara yayılmalı | FSRS aralıklı tekrar, hedef %90 hatırlama |
+| Tekrarlar aylara yayılmalı | FSRS aralıklı tekrar, hedef %90 hatırlama; en kısa ara 1 gün |
+| Aynı gün fazladan tekrar az kazandırır, araya giren uyku çok | Bilemediğin kart oturumda bir kez bilene kadar döner, sonra başka güne kalır |
 | Metin pasajlarında etki daha büyük | Her kartta 1–3 cümlelik bağlam ve “Neden?” alanı |
 | Ön test etkisi | Yeni kartı görmeden önce tahmin ediyorsun |
-| Aşırı düzeltme | Cevaptan önce güven puanı; emin olduğun hatalar vurgulanır ve erken tekrar edilir |
+| Aşırı düzeltme (emin olunan hata iyi düzelir ama pekişmezse geri gelir) | Cevaptan önce güven puanı; emin olup yanıldığın kart ertesi gün yeniden sorulur |
 | Merak hafızayı güçlendirir | Merak puanı veriyorsun; yeni kartlar merakına göre seçilir |
 | Okuma miktarı en güçlü öngörücü | Okuma günlüğü; her okumadan Claude Code 2–3 kart çıkarır |
 | Popüler yazarlara ve dergilere aşinalık genel bilgiyi öngörür | Rehber: alanlara göre doğrulanmış kitap, podcast, belgesel ve kurs önerileri, yol haritasıyla |
-| Karma çalışma benzer kategorilerde işe yarar | Alanlar karışık gelir; karıştırılanlar için “hangisi?” kartları |
+| Karma çalışma benzer kategorilerde işe yarar | Karıştırılanlar için “hangisi?” kartları |
 | “Biliyorum” hissi güvenilmez | İstatistikte gerçek hatırlama oranı ve güven–doğruluk grafiği |
 
 ## Nasıl çalışıyor?

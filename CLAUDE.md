@@ -12,13 +12,13 @@ Bilimsel bulgulara dayalı genel kültür uygulaması. Dayanak: “Genel Kültü
 - FSRS durumu dosyada tutulmaz; olaylardan her yüklemede yeniden hesaplanır (`src/lib/state.ts` → `derive`).
 - Tarayıcı veriye GitHub API ile erişir (`src/store/github.ts`, fine-grained token). `npm run dev` iken `veri/` klasörü bir Vite ara katmanıyla sunulur (`tools/veri-plugin.ts`), token gerekmez.
 
-Tasarım fikri: **bildiklerin bir gökyüzü.** Her kart bir yıldız; açısı alanı, merkeze uzaklığı çağı, parlaklığı o anki hatırlama olasılığıdır. Dil, İznik çinisi ile gök haritasının birleşimidir (kobalt, turkuaz, mercan; Alegreya + Hanken Grotesk).
+Tasarım fikri: **bildiklerin bir gökyüzü, ortasındaki karadelik unutmak.** Her kart bir yıldız; açısı alanı, karadeliğe uzaklığı o anki hatırlama olasılığıdır. Tekrar etmediğin yıldız içeri kayar, kesikli çizgiyi geçince tekrar vakti gelmiştir; tekrar edince yörüngesine döner. Yeni kartlar dış halkadaki tozdur. Zemin uzay (`#070813`), vurgu toplanma diskinin kehribarı (`#ffb45e`), her alanın bir yıldız rengi var; yazı tipleri Alegreya + Hanken Grotesk. Karadelik süs değil, hesaptır: ışığın Schwarzschild uzay-zamanındaki yolu çözülür. Ayarlar’daki “Gündüz” görünümü (`:root[data-theme='light']`) okuma için açık zemindir; gökyüzü ikisinde de uzaydır.
 
 Önemli dosyalar:
-- `src/lib/schema.ts` (kart, olay, rehber şeması), `src/lib/state.ts` (olaylardan durum), `src/lib/srs.ts` (FSRS, `isDue`, `recallNow`, oturum kuyruğu, merak ve zorluğa göre yeni kart seçimi), `src/lib/stats.ts`, `src/lib/match.ts` (cevap karşılaştırma).
-- `src/lib/atlas.ts` (çağ ölçeği, gökyüzü yerleşimi, çağdaşlar), `src/lib/games.ts` (oyun kuralları), `src/lib/pair.ts` (karekodla cihaz bağlama), `src/lib/reminder.ts` (takvim hatırlatıcısı).
+- `src/lib/schema.ts` (kart, olay, rehber şeması), `src/lib/state.ts` (olaylardan durum), `src/lib/srs.ts` (FSRS, `step`, `preview`, `isDue`, `recallNow`, oturum kuyruğu, merak ve zorluğa göre yeni kart seçimi), `src/lib/dates.ts` (çalışma günü), `src/lib/stats.ts`, `src/lib/match.ts` (cevap karşılaştırma).
+- `src/lib/orbit.ts` (yıldızların yörüngesi), `src/lib/atlas.ts` (çağ ölçeği, çağdaşlar), `src/lib/games.ts` (oyun kuralları), `src/lib/pair.ts` (karekodla cihaz bağlama), `src/lib/reminder.ts` (takvim hatırlatıcısı).
 - `src/store/sync.ts` (önbellek + gönderim kuyruğu).
-- `src/pages/Bugun.tsx` + `src/components/Sky.tsx` (ana sayfa, gökyüzü), `src/pages/Atlas.tsx` + `src/components/Globe.tsx` (küre, zaman yolculuğu), `src/pages/Oyun.tsx`, `src/pages/Calisma.tsx` (çalışma akışı), `src/pages/Rehber.tsx`, `src/components/Kunye.tsx` (kartın yılı, yeri, çağdaşları).
+- `src/pages/Bugun.tsx` + `src/components/Sky.tsx` (ana sayfa, gökyüzü), `src/components/blackhole.ts` (WebGL2 karadelik; WebGL yoksa CSS ışıması kalır), `src/components/Starfield.tsx` (arka plan), `src/app/theme.ts` (görünüm), `src/pages/Atlas.tsx` + `src/components/Globe.tsx` (küre, zaman yolculuğu), `src/pages/Oyun.tsx`, `src/pages/Calisma.tsx` (çalışma akışı), `src/components/WhyInterval.tsx` (“Neden bu süreler?”), `src/pages/Rehber.tsx`, `src/components/Kunye.tsx` (kartın yılı, yeri, çağdaşları).
 
 ## Komutlar
 
@@ -28,6 +28,7 @@ npm run deneme    # aynı uygulama, verinin .deneme/ içindeki kopyasıyla (port
 npm run dev:ag    # yerel ağa açar (telefondan bakmak için)
 npm test          # birim testleri
 npm run build     # tip kontrolü + üretim derlemesi
+npm run ikon      # public/favicon.svg değişince PNG simgeleri yeniden üretir
 npm run kontrol   # veri/kartlar ve veri/rehber şema ve yineleme denetimi — kart ya da rehber yazdıktan sonra ŞART
 npm run ozet      # merak, alanlar, bekleyen okumalar, hatalı kartlar, sıradaki kimlikler
 npm run ozet -- --sorular <alan|hepsi>   # var olan sorular (yinelemeyi önlemek için)
@@ -39,6 +40,18 @@ npm run gorsel -- --denetle              # tüm kart görselleri açılıyor mu
 ```
 
 Claude Code komutları (`.claude/skills/`): `/kart-ekle`, `/okuma`, `/hangisi`, `/oneri`, `/kart-duzelt`, `/rehber`, `/gorsel`.
+
+## Tekrar kuralları
+
+Hepsi `src/lib/srs.ts` içinde; olaylar yeniden oynatıldığı için bir kural değişince geçmiş de yeni kurala göre hesaplanır.
+
+- **Süreler gün cinsindendir, en kısası 1 gün.** Dakikalık basamak yok: aynı gün içinde fazladan tekrar az kazandırır, araya giren uyku çok. Çalışma günü 04.00’te başlar (`studyDay`).
+- **Bilinemeyen kart** o oturumda 8 kart sonra yine sorulur, bir kez bilinene kadar; o gün bilinmezse vadesi gelmiş kalır. İstatistikte bir günün yalnızca ilk denemesi sayılır.
+- **Not düğmelerindeki süre, kartın gerçekten geleceği gündür**: düğme `preview`, kayıt `step` kullanır; ikisi aynı hesabı yapmalı (dağıtma payı kart kimliğinden gelir, rastgele değildir).
+- “Eminim” deyip yanılınan kart, süre ne çıkarsa çıksın ertesi gün yoklanır.
+- Oturum en çok 30 kart (`TOUR`), en çok unutulmuş olan önce; birikme bitmeden yeni kart verilmez.
+- FSRS katsayıları varsayılandır; kişiye uydurmak için yüzlerce tekrar gerekir. İstatistik’teki “Hesap seni tutuyor mu?” bölümü beklenen ile gerçek hatırlamayı karşılaştırır.
+- Süre, hedef ya da sıra ile ilgili bir kuralı değiştirmeden önce dayanağını bul ve benzetimle dene.
 
 ## Kart şeması
 
@@ -118,4 +131,4 @@ Claude Code komutları (`.claude/skills/`): `/kart-ekle`, `/okuma`, `/hangisi`, 
 - `npm test` ve `npm run build` geçmeli. Uygulama deposuna push GitHub Pages’i yeniden yayınlar.
 - Var olan olay türlerinin biçimini değiştirme; eski olaylar okunabilir kalmalı. Yalnızca isteğe bağlı alan ya da yeni olay türü eklenebilir (eski sürüm tanımadığı türü atlar ve “okunamadı” diye sayar).
 - `oyun` olayları tekrar zamanlarını etkilemez; `tekrar-iptal` bir notu geri alır, eski satırı silmez.
-- Tekrarın zamanı gelip gelmediğini `isDue` ile sor; `fsrs.due <= now` yazma (tekrarlar gün bazlıdır).
+- Tekrarın zamanı gelip gelmediğini `isDue` ile sor; `fsrs.due` ile doğrudan karşılaştırma yazma.

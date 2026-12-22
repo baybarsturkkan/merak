@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../app/context';
 import { go } from '../app/router';
-import { num, pct } from '../app/format';
+import { dueLabel, num, pct } from '../app/format';
 import { introducedToday, type CardState, type Derived } from '../lib/state';
-import { isDue, recallNow } from '../lib/srs';
-import { activityByDay, pendingReadings, readingsThisWeek, streak, trueRetention, typicalSeconds } from '../lib/stats';
-import { addDays, formatInterval } from '../lib/dates';
+import { isDue, recallNow, tourSize } from '../lib/srs';
+import { activeDays, pendingReadings, readingsThisWeek, streak, trueRetention, typicalSeconds } from '../lib/stats';
+import { addDays } from '../lib/dates';
 import { GUIDE_AREA_LABELS } from '../lib/schema';
 import { suggestItem } from '../lib/guide';
 import { Sky } from '../components/Sky';
 import { StarCard } from '../components/StarCard';
+import { useReducedMotion } from '../components/media';
 import { IconArrow, IconBook, IconCompass, IconWarn } from '../components/Icons';
 import { rememberArea } from './Rehber';
 
@@ -27,10 +28,7 @@ export function Bugun() {
   if (!data || loading) {
     return (
       <div className="page wide">
-        <div className="sky sky-empty" aria-hidden />
-        <p className="muted" style={{ textAlign: 'center' }}>
-          Yıldızlar diziliyor…
-        </p>
+        <p className="cosmos-wait">Yıldızlar yörüngelerine oturuyor…</p>
       </div>
     );
   }
@@ -41,21 +39,24 @@ function Home({ data }: { data: Derived }) {
   const { now, problems, guides } = useApp();
   const [selected, setSelected] = useState<string | null>(null);
   const [step, setStep] = useState(0);
+  const [diving, setDiving] = useState(false);
+  const reduced = useReducedMotion();
 
   const active = data.states.filter((s) => !s.suspended);
   const learned = active.filter((s) => !s.isNew);
   const due = active.filter((s) => isDue(s, now));
   const newLeft = Math.max(0, data.settings.newPerDay - introducedToday(data.reviews, now));
   const fresh = Math.min(newLeft, active.length - learned.length);
-  const total = due.length + fresh;
+  // Uzun aradan sonra yığılan tekrarlar turlara bölünür
+  const tour = tourSize(due.length, fresh);
+  const total = tour.reviews + tour.fresh;
   const pace = typicalSeconds(data.reviews);
-  const minutes = Math.max(1, Math.round((due.length * pace.tekrar + fresh * pace.yeni) / 60));
+  const minutes = Math.max(1, Math.round((tour.reviews * pace.tekrar + tour.fresh * pace.yeni) / 60));
   const next = learned
-    .filter((s) => s.fsrs.due > now && !isDue(s, now))
+    .filter((s) => !isDue(s, now))
     .sort((a, b) => a.fsrs.due.getTime() - b.fsrs.due.getTime())[0];
 
   const at = useMemo(() => (step === 0 ? now : addDays(now, HORIZON[step])), [now, step]);
-  const activity = useMemo(() => activityByDay(data.reviews), [data.reviews]);
   const recallToday = average(learned.map((s) => recallNow(s, data.scheduler, now)));
   const recallThen = average(learned.map((s) => recallNow(s, data.scheduler, at)));
 
@@ -63,52 +64,58 @@ function Home({ data }: { data: Derived }) {
   const recent = trueRetention(data.reviews, addDays(now, -30));
   const retention = recent.n > 0 ? recent : trueRetention(data.reviews, new Date(0));
   const days = streak(data.reviews, now);
+  const month = activeDays(data.reviews, now);
   const weekReads = readingsThisWeek(data.readings, now);
   const flagged = data.states.filter((s) => s.flag).length;
   const star = selected ? data.byId.get(selected) : undefined;
 
   const headline =
     learned.length === 0
-      ? 'Gökyüzün boş. İlk yıldızını yak.'
+      ? 'Gökyüzün boş. İlk yıldızını doğur.'
       : due.length > 0
-        ? `${num(due.length)} yıldızın sönüyor.`
+        ? `${num(due.length)} yıldızın karadeliğe düşüyor.`
         : fresh > 0
-          ? `Hepsi parlak. ${num(fresh)} yeni yıldız yakabilirsin.`
-          : 'Gökyüzün bugün tamam.';
+          ? `Hepsi güvende. ${num(fresh)} yeni yıldız doğabilir.`
+          : 'Yıldızların bugün güvende.';
   const sub =
     total > 0
-      ? `${due.length > 0 && fresh > 0 ? `${num(fresh)} yeni yıldız da sırada. ` : ''}Hepsi yaklaşık ${minutes} dakika; istediğin yerde bırakabilirsin.`
+      ? due.length > tour.reviews
+        ? `Bu tur ${tour.reviews} kart, yaklaşık ${minutes} dakika. Gerisi bekler; önce unutulmaya en yakın olanlar gelir.`
+        : `${due.length > 0 && tour.fresh > 0 ? `${num(tour.fresh)} yeni yıldız da sırada. ` : ''}Hepsi yaklaşık ${minutes} dakika; istediğin yerde bırakabilirsin.`
       : next
-        ? `Sıradaki tekrar ${formatInterval(next.fsrs.due.getTime() - now.getTime())} sonra. Bu arada bir oyun oyna ya da bir şey oku.`
+        ? `Sıradaki tekrar ${dueLabel(next.fsrs.due, now)}. Bu arada bir oyun oyna ya da bir şey oku.`
         : 'Bu arada bir oyun oyna ya da bir şey oku.';
+
+  /** Karadeliğe dalış: sahne büyür, kararır, oturum açılır */
+  const enter = () => {
+    const to = total > 0 ? 'calis' : 'oyun';
+    if (reduced) return go(to);
+    setDiving(true);
+    window.setTimeout(() => go(to), 620);
+  };
 
   return (
     <div className="page wide home">
-      <section className="home-top">
+      <section className={`cosmos space${diving ? ' diving' : ''}`}>
+        <header className="home-head">
+          <h1>{headline}</h1>
+          <p>{sub}</p>
+        </header>
+
         <Sky
           states={data.states}
           scheduler={data.scheduler}
-          now={now}
           at={at}
-          activity={activity}
           selected={selected}
           onSelect={setSelected}
         >
-          <button type="button" className="hub" onClick={() => go(total > 0 ? 'calis' : 'oyun')}>
+          <button type="button" className="hub" onClick={enter} disabled={diving}>
             <strong>{total > 0 ? num(total) : '✓'}</strong>
             <span>{total > 0 ? 'Çalış' : 'Oyna'}</span>
           </button>
         </Sky>
 
-        <div className="home-side">
-          <header className="home-head">
-            <p className="eyebrow">
-              {now.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })}
-            </p>
-            <h1>{headline}</h1>
-            <p>{sub}</p>
-          </header>
-
+        <div className="cosmos-note">
           {star ? (
             <StarCard
               state={star}
@@ -117,67 +124,68 @@ function Home({ data }: { data: Derived }) {
               onClose={() => setSelected(null)}
             />
           ) : (
-            <p className="home-legend">
-              Her yıldız bir kart. Merkez en eski çağ, kenar bugün. Parlaklık, o bilgiyi şu an hatırlama olasılığın.
-              Tabağı çevir, bir yıldıza dokun.
+            <p>
+              Ortadaki karadelik unutmak. Her yıldız bir kart; hatırlama olasılığın düştükçe içeri kayar. Kesikli çizgiyi
+              geçenin tekrar vakti gelmiştir.
             </p>
           )}
-
-          {learned.length > 0 && (
-            <div className="forecast">
-              <label htmlFor="ufuk">
-                Hiç çalışmazsan, <strong>{horizonLabel(HORIZON[step])}</strong>
-              </label>
-              <input
-                id="ufuk"
-                type="range"
-                min={0}
-                max={HORIZON.length - 1}
-                value={step}
-                onChange={(e) => setStep(Number(e.target.value))}
-                aria-valuetext={`${horizonLabel(HORIZON[step])}, ortalama hatırlama ${pct(recallThen)}`}
-              />
-              <p>
-                Ortalama hatırlama olasılığın {pct(recallToday)}
-                {step > 0 && (
-                  <>
-                    {' '}
-                    iken <strong>{pct(recallThen)}</strong> olur
-                  </>
-                )}
-                .
-              </p>
-            </div>
-          )}
-
-          <dl className="home-facts">
-            <div>
-              <dt>Yanan yıldız</dt>
-              <dd>
-                {num(learned.length)}
-                <small> / {num(active.length)}</small>
-              </dd>
-            </div>
-            <div>
-              <dt>Gerçek hatırlama</dt>
-              <dd>{pct(retention.rate)}</dd>
-            </div>
-            <div>
-              <dt>Seri</dt>
-              <dd>
-                {days}
-                <small> gün</small>
-              </dd>
-            </div>
-            <div>
-              <dt>Bu hafta okuma</dt>
-              <dd>
-                {weekReads}
-                <small> / {data.settings.weeklyReadingGoal}</small>
-              </dd>
-            </div>
-          </dl>
         </div>
+
+        {learned.length > 0 && (
+          <div className="forecast">
+            <label htmlFor="ufuk">
+              Hiç çalışmazsan, <strong>{horizonLabel(HORIZON[step])}</strong>
+            </label>
+            <input
+              id="ufuk"
+              type="range"
+              min={0}
+              max={HORIZON.length - 1}
+              value={step}
+              onChange={(e) => setStep(Number(e.target.value))}
+              aria-valuetext={`${horizonLabel(HORIZON[step])}, ortalama hatırlama ${pct(recallThen)}`}
+            />
+            <p>
+              Ortalama hatırlama olasılığın {pct(recallToday)}
+              {step > 0 && (
+                <>
+                  {' '}
+                  iken <strong>{pct(recallThen)}</strong> olur
+                </>
+              )}
+              .
+            </p>
+          </div>
+        )}
+
+        <dl className="home-facts">
+          <div>
+            <dt>Yörüngede</dt>
+            <dd>
+              {num(learned.length)}
+              <small> / {num(active.length)}</small>
+            </dd>
+          </div>
+          <div>
+            <dt>Gerçek hatırlama</dt>
+            <dd>{pct(retention.rate)}</dd>
+          </div>
+          <div>
+            {/* Kopmuş seriyi “0 gün” diye göstermek insanı bıraktırır; onun yerine son bir ay */}
+            <dt>{days > 1 ? 'Seri' : 'Son 30 günde'}</dt>
+            <dd>
+              {days > 1 ? days : month}
+              <small> gün</small>
+            </dd>
+          </div>
+          <div>
+            <dt>Bu hafta okuma</dt>
+            <dd>
+              {weekReads}
+              <small> / {data.settings.weeklyReadingGoal}</small>
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <Fading states={due} data={data} now={now} onPick={setSelected} />
@@ -212,15 +220,23 @@ function Home({ data }: { data: Derived }) {
             yazıyor ya da aklından söylüyorsun.
           </li>
           <li>
-            <strong>Aralıklı tekrar (FSRS)</strong> kartları unutmak üzereyken getirir. Gökyüzündeki parlaklık bu
-            hesabın kendisidir; bildiğin kartlar silinmez, seyrekleşir.
+            <strong>Aralıklı tekrar (FSRS)</strong> kartı, hatırlama olasılığın hedefe inince getirir. Yıldızın karadeliğe
+            uzaklığı bu hesabın kendisidir. Bildiğin kartlar silinmez, seyrekleşir.
+          </li>
+          <li>
+            <strong>En kısa ara bir gündür.</strong> Araya uyku girince aynı emek daha kalıcı olur; aynı gün üst üste
+            tekrar etmek çok az şey katar. Bilemediğin kart o oturumda bir kez daha gelir, sonra ertesi güne kalır.
           </li>
           <li>
             <strong>Önce tahmin etmek</strong>, yanılsan bile, yeni bilgiyi daha iyi hatırlatır.
           </li>
           <li>
-            <strong>Emin olduğun hatalar</strong> düzeltildiğinde en iyi hatırlananlardır; bu yüzden cevaptan önce
-            güvenini soruyoruz.
+            <strong>Emin olduğun hatalar</strong> iyi düzelir, ama doğrusu pekişmezse eski yanlış geri gelir. Bu yüzden
+            güvenini soruyor, o kartları ertesi gün yeniden yokluyoruz.
+          </li>
+          <li>
+            <strong>Benzer şeyleri yan yana görmek</strong> ayırt etmeyi öğretir; “hangisi?” kartları bunun için. Alanların
+            karışık gelmesi ise yalnızca oturumu canlı tutar.
           </li>
           <li>
             <strong>Merak</strong> hafızayı güçlendirir. Merak ettiğin alanlardan daha çok yeni kart gelir, ama genişlik

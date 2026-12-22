@@ -7,13 +7,25 @@ import {
   mulberry32,
   pickNewCards,
   isDue,
+  preview,
   recallNow,
   replay,
   requeue,
   State,
+  TOUR,
 } from '../src/lib/srs';
 import { matchAnswer, normalize } from '../src/lib/match';
-import { calibration, confidentErrors, forecast, streak, trueRetention, typicalSeconds } from '../src/lib/stats';
+import {
+  activeDays,
+  calibration,
+  confidentErrors,
+  forecast,
+  modelCheck,
+  streak,
+  trueRetention,
+  typicalSeconds,
+} from '../src/lib/stats';
+import { studyDay, studyDayStart } from '../src/lib/dates';
 import { CardSchema, eventFilePath, parseEvents, slugDevice } from '../src/lib/schema';
 import { card, ev, review } from './helpers';
 
@@ -24,17 +36,18 @@ describe('FSRS yeniden oynatma', () => {
     expect(d.states[0].fsrs.state).toBe(State.New);
   });
 
-  it('art arda "Bildim" kartı tekrara geçirir ve aralığı büyütür', () => {
+  it('art arda hatırlamak aralığı büyütür', () => {
     const f = makeScheduler(0.9);
-    const c1 = replay(f, [review('x', '2026-10-01T10:00:00Z', 3)]);
-    expect(c1.state).toBe(State.Learning);
-    const c3 = replay(f, [
-      review('x', '2026-10-01T10:00:00Z', 3),
-      review('x', '2026-10-01T10:15:00Z', 3),
-      review('x', '2026-10-05T10:00:00Z', 3),
-    ]);
-    expect(c3.state).toBe(State.Review);
-    expect(c3.due.getTime()).toBeGreaterThan(new Date('2026-10-08T00:00:00Z').getTime());
+    const days = (rs: Parameters<typeof replay>[1]) => {
+      const m = replay(f, rs);
+      return studyDay(m.due) - studyDay(m.last!);
+    };
+    const a = review('x', '2026-10-01T10:00:00Z', 3);
+    const b = review('x', '2026-10-04T10:00:00Z', 3);
+    const c = review('x', '2026-10-15T10:00:00Z', 3);
+    expect(days([a])).toBeGreaterThanOrEqual(1);
+    expect(days([a, b])).toBeGreaterThan(days([a]));
+    expect(days([a, b, c])).toBeGreaterThan(days([a, b]));
   });
 
   it('aynı girdiyle her zaman aynı sonucu verir', () => {
@@ -135,6 +148,7 @@ describe('oturum', () => {
     const d = derive(cards, events);
     const q = buildSession(d.states, {
       now,
+      scheduler: d.scheduler,
       newRemaining: 4,
       domainCuriosity: {},
       rng: mulberry32(1),
@@ -146,7 +160,7 @@ describe('oturum', () => {
 
   it('askıdaki kartları oturuma almaz', () => {
     const d = derive([card('tarih-0001')], [ev('askiya-al', '2026-10-01T00:00:00Z', { cardId: 'tarih-0001' })]);
-    expect(buildSession(d.states, { now: new Date(), newRemaining: 5, domainCuriosity: {}, rng: mulberry32(1) })).toEqual([]);
+    expect(buildSession(d.states, { now: new Date(), scheduler: d.scheduler, newRemaining: 5, domainCuriosity: {}, rng: mulberry32(1) })).toEqual([]);
   });
 
   it('okumadan çıkan kartlar yeni kart seçiminde önce gelir', () => {
@@ -167,9 +181,24 @@ describe('oturum', () => {
     expect(count('felsefe')).toBeGreaterThan(20);
   });
 
-  it('"Bilemedim" denen kartı birkaç kart sonraya ekler', () => {
-    expect(requeue(['a', 'b', 'c', 'd', 'e'], 0, 'a', 2)).toEqual(['a', 'b', 'c', 'a', 'd', 'e']);
-    expect(requeue(['a', 'b'], 1, 'b', 4)).toEqual(['a', 'b', 'b']);
+  it('bilinemeyen kart sekiz kart sonra yeniden gelir; ara kalmadıysa sonraki oturuma kalır', () => {
+    const q = Array.from({ length: 12 }, (_, i) => i);
+    expect(requeue(q, 0, 0).indexOf(0, 1)).toBe(9);
+    expect(requeue(q, 8, 8)).toEqual([...q, 8]);
+    expect(requeue(q, 10, 10)).toEqual(q);
+    expect(requeue(q, 11, 11)).toEqual(q);
+  });
+
+  it('yığılan tekrarlar turlara bölünür: önce unutulmaya en yakın olanlar, yeni kart yok', () => {
+    const many = Array.from({ length: 50 }, (_, i) => card(`tarih-${String(i + 1).padStart(4, '0')}`));
+    const rs = many.slice(0, 40).map((c, i) => review(c.id, '2026-08-01T10:00:00Z', i < 25 ? 2 : 4, { phase: 'ontest' }));
+    const now = new Date('2026-12-01T10:00:00Z');
+    const d = derive(many, rs);
+    const q = buildSession(d.states, { now, scheduler: d.scheduler, newRemaining: 10, domainCuriosity: {}, rng: mulberry32(1) });
+    expect(q).toHaveLength(TOUR);
+    expect(q.every((x) => !x.isNew)).toBe(true);
+    const ids = new Set(q.map((x) => x.cardId));
+    expect(many.slice(0, 25).every((c) => ids.has(c.id))).toBe(true);
   });
 });
 
@@ -177,23 +206,80 @@ describe('vade, geri alma ve zorluk', () => {
   // Yerel saatle kurulur: gün sınırı kullanıcının saatine göredir
   const at = (day: number, h: number, m = 0) => new Date(2026, 9, day, h, m);
 
-  it('aralığı günlerle ölçülen kart, vadesi o gün akşama düşse de o gün sorulur', () => {
-    const d = derive(
-      [card('tarih-0001')],
-      [review('tarih-0001', at(1, 23).toISOString(), 4, { phase: 'ontest' })],
-    );
-    const due = d.states[0].fsrs.due;
-    const morning = new Date(due.getFullYear(), due.getMonth(), due.getDate(), 8);
-    const dayBefore = new Date(due.getFullYear(), due.getMonth(), due.getDate() - 1, 23, 59);
-    expect(due.getHours()).toBe(23);
-    expect(isDue(d.states[0], morning)).toBe(true);
-    expect(isDue(d.states[0], dayBefore)).toBe(false);
+  it('gün saat 04.00’te başlar: gece yarısından sonra çalışmak hâlâ aynı gündür', () => {
+    expect(studyDay(at(2, 3, 43))).toBe(studyDay(at(1, 22)));
+    expect(studyDay(at(2, 4))).toBe(studyDay(at(1, 22)) + 1);
+    expect(studyDayStart(studyDay(at(2, 12)))).toEqual(at(2, 4));
   });
 
-  it('öğrenme adımındaki kart dakikasını bekler', () => {
-    const d = derive([card('tarih-0001')], [review('tarih-0001', at(1, 10).toISOString(), 3, { phase: 'ontest' })]);
-    expect(isDue(d.states[0], at(1, 10, 2))).toBe(false);
-    expect(isDue(d.states[0], at(1, 10, 30))).toBe(true);
+  it('hatırlanan kart en erken ertesi gün gelir ve o günün başından beri bekler', () => {
+    const d = derive([card('tarih-0001')], [review('tarih-0001', at(1, 23).toISOString(), 2, { phase: 'ontest' })]);
+    const due = d.states[0].fsrs.due;
+    expect(due.getHours()).toBe(4);
+    expect(studyDay(due)).toBeGreaterThan(studyDay(at(1, 23)));
+    expect(isDue(d.states[0], new Date(due.getTime() + 60_000))).toBe(true);
+    expect(isDue(d.states[0], new Date(due.getTime() - 60_000))).toBe(false);
+  });
+
+  it('bilinemeyen kart hatırlanana kadar bekler, hatırlanınca yarına kalır', () => {
+    const miss = review('tarih-0001', at(1, 10).toISOString(), 1, { phase: 'ontest' });
+    const open = derive([card('tarih-0001')], [miss]);
+    expect(isDue(open.states[0], at(1, 10, 1))).toBe(true);
+    const closed = derive([card('tarih-0001')], [miss, review('tarih-0001', at(1, 10, 6).toISOString(), 3)]);
+    expect(isDue(closed.states[0], at(1, 23))).toBe(false);
+    expect(isDue(closed.states[0], at(2, 9))).toBe(true);
+  });
+
+  it('emin olunup yanılınan olgun kart, aynı gün hatırlansa da ertesi gün yoklanır', () => {
+    const past = [1, 4, 14].map((d, i) => review('tarih-0001', at(d, 10).toISOString(), 4, i ? {} : { phase: 'ontest' }));
+    const later = new Date(2026, 11, 20, 10);
+    const run = (confidence: 1 | 3) => {
+      const again = new Date(later.getTime() + 360_000);
+      const d = derive(
+        [card('tarih-0001')],
+        [
+          ...past,
+          review('tarih-0001', later.toISOString(), 1, { confidence }),
+          review('tarih-0001', again.toISOString(), 4, { confidence: 3 }),
+        ],
+      );
+      return studyDay(d.states[0].fsrs.due) - studyDay(later);
+    };
+    expect(run(3)).toBe(1);
+    expect(run(1)).toBeGreaterThan(1);
+  });
+
+  it('düğmede yazan süre gerçekleşir; zor ≤ normal ≤ kolay', () => {
+    const histories = [
+      [],
+      [review('tarih-0001', at(1, 10).toISOString(), 3, { phase: 'ontest' })],
+      [review('tarih-0001', at(1, 10).toISOString(), 1, { phase: 'ontest' }), review('tarih-0001', at(1, 11).toISOString(), 3)],
+      [review('tarih-0001', at(1, 10).toISOString(), 3, { phase: 'ontest' }), review('tarih-0001', at(3, 10).toISOString(), 3)],
+    ];
+    for (const rs of histories) {
+      for (const now of [at(4, 9), at(25, 9), new Date(2026, 11, 23, 2)]) {
+        const d = derive([card('tarih-0001')], rs);
+        const p = preview(d.scheduler, d.states[0], now);
+        expect(p[1].days).toBe(0);
+        expect(p[2].days).toBeGreaterThanOrEqual(1);
+        expect(p[3].days).toBeGreaterThanOrEqual(p[2].days);
+        expect(p[4].days).toBeGreaterThanOrEqual(p[3].days);
+        for (const g of [2, 3, 4] as const) {
+          const after = derive([card('tarih-0001')], [...rs, review('tarih-0001', now.toISOString(), g)]);
+          expect(studyDay(after.states[0].fsrs.due) - studyDay(now)).toBe(p[g].days);
+        }
+      }
+    }
+  });
+
+  it('süre, hatırlama olasılığının hedefe ineceği güne denk gelir', () => {
+    for (const target of [0.85, 0.9, 0.95]) {
+      const f = makeScheduler(target);
+      const m = replay(f, [1, 5, 20].map((d) => review('x', at(d, 10).toISOString(), 3)));
+      const days = studyDay(m.due) - studyDay(m.last!);
+      // Kartlar birlikte dönmesin diye eklenen küçük oynama kadar pay
+      expect(Math.abs(f.forgetting_curve(days, m.stability) - target)).toBeLessThan(0.015);
+    }
   });
 
   it('iptal edilen not hiç verilmemiş sayılır', () => {
@@ -314,6 +400,30 @@ describe('istatistik', () => {
     expect(cal[1].rate).toBeNull();
   });
 
+  it('kalibrasyon aynı gün yapılan ikinci denemeyi saymaz', () => {
+    const rs = [
+      review('a', '2026-10-10T09:00:00Z', 1, { confidence: 3 }),
+      review('a', '2026-10-10T09:06:00Z', 3, { confidence: 3 }),
+    ];
+    expect(calibration(rs)[2]).toMatchObject({ n: 1, rate: 0 });
+  });
+
+  it('beklenen ve gerçek hatırlamayı yalnızca başka günlerdeki denemelerden hesaplar', () => {
+    const d = derive(
+      [card('tarih-0001')],
+      [
+        review('tarih-0001', '2026-10-10T09:00:00Z', 3, { phase: 'ontest' }),
+        review('tarih-0001', '2026-10-10T09:06:00Z', 3),
+        review('tarih-0001', '2026-10-20T09:00:00Z', 1),
+        review('tarih-0001', '2026-10-20T09:06:00Z', 3),
+      ],
+    );
+    const m = modelCheck(d.states, d.scheduler)!;
+    expect(m).toMatchObject({ n: 1, actual: 0 });
+    expect(m.expected).toBeGreaterThan(0.6);
+    expect(m.expected).toBeLessThan(1);
+  });
+
   it('emin olunan hataları kart başına bir kez listeler', () => {
     const rs = [
       review('a', '2026-10-10T09:00:00Z', 1, { confidence: 3 }),
@@ -328,13 +438,19 @@ describe('istatistik', () => {
     const at = (day: number) => new Date(2026, 9, day, 10).toISOString();
     expect(streak([review('a', at(17), 3), review('a', at(18), 3), review('a', at(19), 3)], now)).toBe(3);
     expect(streak([review('a', at(17), 3)], now)).toBe(0);
+    // Tek boş gün seriyi bozmaz, iki boş gün bozar
+    expect(streak([review('a', at(16), 3), review('a', at(17), 3), review('a', at(19), 3)], now)).toBe(3);
+    expect(streak([review('a', at(16), 3), review('a', at(19), 3)], now)).toBe(1);
+    expect(activeDays([review('a', at(16), 3), review('a', at(16), 3), review('a', at(19), 3)], now)).toBe(2);
   });
 
   it('tahmin, gecikmiş kartları bugüne koyar', () => {
     const d = derive([card('tarih-0001')], [review('tarih-0001', '2026-01-01T10:00:00Z', 3)]);
     const fc = forecast(d.states, new Date('2026-10-20T12:00:00Z'));
     expect(fc[0].count).toBe(1);
-    expect(cardPhase(d.states[0])).toBe('ogreniliyor');
+    expect(cardPhase(d.states[0])).toBe('tekrar');
+    const missed = derive([card('tarih-0001')], [review('tarih-0001', '2026-01-01T10:00:00Z', 1)]);
+    expect(cardPhase(missed.states[0])).toBe('ogreniliyor');
   });
 });
 

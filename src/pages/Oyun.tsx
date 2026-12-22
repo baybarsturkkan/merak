@@ -169,7 +169,7 @@ const TimelineArt = () => (
     <path
       d="M-10 150 C60 150 70 60 140 74 S230 168 320 60"
       fill="none"
-      stroke="#9defe8"
+      stroke="#b7d6f5"
       strokeWidth="3"
       strokeDasharray="2 9"
       strokeLinecap="round"
@@ -188,8 +188,8 @@ const TimelineArt = () => (
 
 const GlobeArt = () => (
   <svg viewBox="0 0 300 200" preserveAspectRatio="xMidYMid slice">
-    <circle cx="150" cy="190" r="140" fill="#1f8f9d" />
-    <g fill="none" stroke="#9defe8" strokeOpacity="0.55" strokeWidth="1.5">
+    <circle cx="150" cy="190" r="140" fill="#3f6284" />
+    <g fill="none" stroke="#b7d6f5" strokeOpacity="0.55" strokeWidth="1.5">
       <circle cx="150" cy="190" r="140" />
       <ellipse cx="150" cy="190" rx="60" ry="140" />
       <ellipse cx="150" cy="190" rx="112" ry="140" />
@@ -507,8 +507,8 @@ function Where({ data, seed, onFinish }: GameProps) {
 
   const marks = useMemo<GlobeMark[]>(() => {
     if (!guess) return [];
-    const mine: GlobeMark = { ...guess, color: '#1b46b0', label: km === null ? undefined : 'Senin tahminin' };
-    return km === null ? [mine] : [mine, { lat: target.lat, lon: target.lon, color: '#d5412a', label: target.name }];
+    const mine: GlobeMark = { ...guess, color: '#4aa8ff', label: km === null ? undefined : 'Senin tahminin' };
+    return km === null ? [mine] : [mine, { lat: target.lat, lon: target.lon, color: '#ff6a3d', label: target.name }];
   }, [guess, km, target]);
 
   const focus = useMemo(() => {

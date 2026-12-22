@@ -9,6 +9,7 @@ import { Istatistik } from './pages/Istatistik';
 import { Kartlar } from './pages/Kartlar';
 import { Ayarlar } from './pages/Ayarlar';
 import { ErrorScreen } from './components/ErrorScreen';
+import { Starfield } from './components/Starfield';
 import { SyncBadge } from './components/SyncBadge';
 import {
   IconBook,
@@ -80,7 +81,7 @@ function Shell() {
   if (route === 'calis') return <Calisma />;
 
   return (
-    <div className="shell">
+    <div className={`shell${route === 'bugun' ? ' full' : ''}`}>
       <header className="topbar">
         <a className="brand" href="#/bugun">
           <Logo /> Merak
@@ -131,6 +132,7 @@ function Shell() {
 export function App() {
   return (
     <ErrorScreen>
+      <Starfield />
       <AppProvider>
         <Shell />
       </AppProvider>

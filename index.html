@@ -4,13 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="Bilimsel bulgulara dayalı genel kültür uygulaması: aralıklı tekrar, ön test, merak ve okuma günlüğü." />
-    <meta name="theme-color" content="#e9f0f4" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b1637" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#070813" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Merak" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <title>Merak</title>
+    <script>
+      // Görünüm boyanmadan önce belli olsun (src/app/theme.ts ile aynı kural)
+      try {
+        var t = localStorage.getItem('merak-gorunum');
+        if (t === 'gunduz' || (t === 'cihaz' && matchMedia('(prefers-color-scheme: light)').matches))
+          document.documentElement.dataset.theme = 'light';
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

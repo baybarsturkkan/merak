@@ -1,6 +1,6 @@
 /** Günlük hatırlatıcı: uygulama sunucusuz olduğu için takvimin kendi bildirimi kullanılır */
 
-const TITLE = 'Merak: yıldızlarını parlat';
+const TITLE = 'Merak: yıldızlarını kurtar';
 const DETAIL = 'Sönen kartlarını tekrar et.';
 
 const pad = (n: number) => String(n).padStart(2, '0');

@@ -26,23 +26,38 @@ export function startOfWeek(d: Date): Date {
   return addDays(s, -dow);
 }
 
-export function daysBetween(a: Date, b: Date): number {
-  return Math.round((startOfDay(b).getTime() - startOfDay(a).getTime()) / DAY);
+/**
+ * Çalışma günü 04.00'te başlar: gece yarısından sonra çalışan için gün henüz bitmemiştir.
+ * Tekrarların arasına uyku girsin diye takvim günü değil bu gün sayılır.
+ */
+const DAY_START_HOUR = 4;
+
+const shifted = (d: Date) => new Date(d.getTime() - DAY_START_HOUR * 3_600_000);
+
+/** Çalışma gününün sıra numarası; iki numaranın farkı geçen gün sayısıdır */
+export function studyDay(d: Date): number {
+  const s = shifted(d);
+  return Date.UTC(s.getFullYear(), s.getMonth(), s.getDate()) / DAY;
 }
 
-/** Aralığı kısa Türkçe metne çevirir: "10 dk", "3 gün", "2 ay" */
-export function formatInterval(ms: number): string {
-  const min = ms / 60000;
-  if (min < 1) return '<1 dk';
-  if (min < 60) return `${Math.round(min)} dk`;
-  const h = min / 60;
-  if (h < 24) return `${Math.round(h)} sa`;
-  const d = h / 24;
+/** Çalışma gününün başladığı an (yerel 04.00) */
+export function studyDayStart(day: number): Date {
+  const u = new Date(day * DAY);
+  return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), DAY_START_HOUR);
+}
+
+/** Çalışma gününün YYYY-MM-DD anahtarı */
+export function studyDayKey(d: Date): string {
+  return localDateKey(shifted(d));
+}
+
+/** Gün sayısını kısa Türkçe metne çevirir: "3 gün", "2 ay", "1,5 yıl" */
+export function formatDays(d: number): string {
   if (d < 30) return `${Math.round(d)} gün`;
   const mo = d / 30.44;
-  if (mo < 12) return `${Math.round(mo)} ay`;
+  if (Math.round(mo) < 12) return `${Math.round(mo)} ay`;
   const y = d / 365.25;
-  return `${y < 10 ? y.toFixed(1).replace('.', ',') : Math.round(y)} yıl`;
+  return `${y < 10 ? y.toFixed(1).replace('.', ',').replace(',0', '') : Math.round(y)} yıl`;
 }
 
 const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];

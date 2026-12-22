@@ -9,12 +9,12 @@ import {
   type ReviewEvent,
   type Settings,
 } from './schema';
-import { makeScheduler, replay, State, type FSRS, type FsrsCard } from './srs';
-import { localDateKey } from './dates';
+import { makeScheduler, replay, State, type FSRS, type Memory } from './srs';
+import { studyDay } from './dates';
 
 export interface CardState {
   card: Card;
-  fsrs: FsrsCard;
+  fsrs: Memory;
   reviews: ReviewEvent[];
   isNew: boolean;
   suspended: boolean;
@@ -60,9 +60,9 @@ const KNOWN_PRIOR = { 1: 0.65, 2: 0.4, 3: 0.15 } as const;
 const KNOWN_PRIOR_WEIGHT = 4;
 
 /** Kart başına FSRS sonucu: her notta tüm geçmiş yeniden hesaplanmasın */
-const replayCache = new Map<string, { key: string; fsrs: FsrsCard }>();
+const replayCache = new Map<string, { key: string; fsrs: Memory }>();
 
-function cachedReplay(f: FSRS, retention: number, cardId: string, rs: ReviewEvent[]): FsrsCard {
+function cachedReplay(f: FSRS, retention: number, cardId: string, rs: ReviewEvent[]): Memory {
   if (rs.length === 0) return replay(f, rs);
   const key = `${retention}|${rs.map((r) => r.id + r.rating).join()}`;
   const hit = replayCache.get(cardId);
@@ -205,10 +205,10 @@ export function derive(cards: Card[], events: AppEvent[]): Derived {
 
 /** Bugün ilk kez gösterilen (ön testi yapılan) kart sayısı */
 export function introducedToday(reviews: ReviewEvent[], now: Date): number {
-  const today = localDateKey(now);
+  const today = studyDay(now);
   const ids = new Set<string>();
   for (const r of reviews) {
-    if (r.phase === 'ontest' && localDateKey(new Date(r.ts)) === today) ids.add(r.cardId);
+    if (r.phase === 'ontest' && studyDay(new Date(r.ts)) === today) ids.add(r.cardId);
   }
   return ids.size;
 }

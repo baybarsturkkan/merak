@@ -24,7 +24,7 @@ export interface Column {
 function niceMax(v: number): number {
   if (v <= 0) return 1;
   const p = 10 ** Math.floor(Math.log10(v));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+  for (const m of [1, 2, 5, 10]) if (m * p >= v) return m * p;
   return 10 * p;
 }
 
@@ -67,7 +67,8 @@ export function ColumnChart({
   const labelW = Math.max(...data.map((d) => d.label.length), 1) * 6.2 + 8;
   const every = Math.max(1, Math.ceil(labelW / Math.max(band, 1)));
   const y = (v: number) => padT + plotH - (v / top) * plotH;
-  const ticks = [0, top / 2, top];
+  // Sayım grafiğinde yarım kart olmaz
+  const ticks = max === undefined && top % 2 ? [0, top] : [0, top / 2, top];
 
   return (
     <div className="chart" ref={ref}>

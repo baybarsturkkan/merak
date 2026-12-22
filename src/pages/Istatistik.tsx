@@ -2,10 +2,12 @@ import { useApp } from '../app/context';
 import { num, pct } from '../app/format';
 import { DOMAIN_LABELS } from '../lib/schema';
 import {
+  activeDays,
   calibration,
   confidentErrors,
   domainBreakdown,
   forecast,
+  modelCheck,
   readingsPerWeek,
   reviewsPerDay,
   streak,
@@ -31,6 +33,8 @@ export function Istatistik() {
   const mature = domains.reduce((a, d) => a + d.olgun, 0);
   const total = data.states.length;
   const sure = cal[2];
+  const days = streak(data.reviews, now);
+  const model = modelCheck(data.states, data.scheduler);
 
   return (
     <div className="page">
@@ -53,14 +57,14 @@ export function Istatistik() {
           <span className="note">{num(r7.n)} deneme</span>
         </div>
         <div className="tile">
-          <span className="label">Seri</span>
-          <span className="value">{streak(data.reviews, now)}</span>
-          <span className="note">gün üst üste</span>
+          <span className="label">{days > 1 ? 'Seri' : 'Çalışılan gün'}</span>
+          <span className="value">{days > 1 ? days : activeDays(data.reviews, now)}</span>
+          <span className="note">{days > 1 ? 'gün · tek boş gün bozmaz' : 'son 30 günde'}</span>
         </div>
         <div className="tile">
           <span className="label">Olgun kart</span>
           <span className="value">{num(mature)}</span>
-          <span className="note">/ {num(total)} · 21+ gün kalıcı</span>
+          <span className="note">/ {num(total)} · en az 21 gün dayanır</span>
         </div>
       </div>
 
@@ -93,11 +97,41 @@ export function Istatistik() {
               <p className="sub" style={{ marginTop: 10 }}>
                 “Eminim” dediğinde {pct(sure.rate)} doğru çıkıyorsun
                 {sure.rate !== null && sure.rate < 0.9
-                  ? '. Emin olduğun hatalar en iyi düzelen hatalardır; aşağıda listeleniyorlar.'
+                  ? '. Emin olup yanıldıkların aşağıda; ertesi gün yeniden soruluyorlar.'
                   : '.'}
               </p>
             )}
           </>
+        )}
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>Hesap seni tutuyor mu?</h2>
+            <p>Süreler bir tahmine dayanır. Tahmin ettiği hatırlama ile gerçekte olan yakınsa süreler sana uygundur.</p>
+          </div>
+        </div>
+        {model ? (
+          <>
+            <HBars
+              rows={[
+                { key: 'beklenen', label: 'Beklenen', value: model.expected, valueText: pct(model.expected) },
+                { key: 'gercek', label: 'Gerçekte', value: model.actual, valueText: pct(model.actual) },
+              ]}
+            />
+            <p className="sub" style={{ marginTop: 12 }}>
+              {model.n < 50
+                ? `Şimdilik ${num(model.n)} deneme var; güvenilir bir karşılaştırma için en az 50 gerekir.`
+                : model.actual > model.expected + 0.05
+                  ? 'Beklenenden iyi hatırlıyorsun. Tekrarlar sık gelirse Ayarlar’da hedef oranı düşürebilirsin.'
+                  : model.actual < model.expected - 0.05
+                    ? 'Beklenenden çok unutuyorsun. Ayarlar’da hedef oranı bir basamak yükseltmek araları kısaltır.'
+                    : 'Tahmin gerçeğe yakın; süreler hafızana uyuyor.'}
+            </p>
+          </>
+        ) : (
+          <p className="muted">Bir kartı başka bir gün yeniden gördüğünde burası dolmaya başlayacak.</p>
         )}
       </section>
 
@@ -162,7 +196,7 @@ export function Istatistik() {
           label="Önümüzdeki 14 günün tekrar sayısı"
           tableHead={['Gün', 'Kart']}
           data={fc.map((d, i) => ({
-            label: i === 0 ? 'Bugün' : shortDate(d.date),
+            label: i === 0 ? 'Bugün' : i === 1 ? 'Yarın' : shortDate(d.date),
             value: d.count,
             showValue: false,
             tooltip: `${i === 0 ? 'Bugün (gecikmişler dahil)' : shortDate(d.date)}: ${d.count} kart`,
@@ -212,7 +246,7 @@ export function Istatistik() {
         <div className="panel-head">
           <div>
             <h2>Emin olup yanıldıkların</h2>
-            <p>“Eminim” deyip bilemediğin kartlar. Bunlar düzeltildiğinde iyi hatırlanır.</p>
+            <p>“Eminim” deyip bilemediğin kartlar. Doğrusu pekişmezse eski yanlış geri gelir; ertesi gün yoklanırlar.</p>
           </div>
         </div>
         {errors.length === 0 ? (

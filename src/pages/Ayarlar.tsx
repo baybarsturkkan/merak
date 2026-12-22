@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { useApp } from '../app/context';
+import { setLook, useLook, type Look } from '../app/theme';
 import { go } from '../app/router';
 import { pct } from '../app/format';
 import { SETTING_LIMITS, type Settings } from '../lib/schema';
@@ -32,6 +33,7 @@ export function Ayarlar({ welcome = false }: { welcome?: boolean }) {
           <PhonePanel />
           <ReminderPanel />
           <StudySettings />
+          <LookPanel />
           <SyncPanel />
         </>
       )}
@@ -105,7 +107,7 @@ function ReminderPanel() {
     <section className="panel stack">
       <h2>Günlük hatırlatıcı</h2>
       <p className="sub">
-        Yıldızlar sen bakmazken söner. Takvimine her gün yinelenen kısa bir etkinlik ekle; bildirimi takvimin gönderir.
+        Yıldızlar sen bakmazken karadeliğe kayar. Takvimine her gün yinelenen kısa bir etkinlik ekle; bildirimi takvimin gönderir.
       </p>
       <label className="field" style={{ maxWidth: 180 }}>
         Saat
@@ -256,6 +258,41 @@ function ConnectionPanel() {
   );
 }
 
+const LOOKS: Array<{ v: Look; label: string }> = [
+  { v: 'uzay', label: 'Uzay' },
+  { v: 'gunduz', label: 'Gündüz' },
+  { v: 'cihaz', label: 'Cihaza göre' },
+];
+
+function LookPanel() {
+  const look = useLook();
+  return (
+    <section className="panel stack">
+      <h2>Görünüm</h2>
+      <p className="sub">
+        Küçük yazı, açık zeminde daha kolay okunur. Güneşte ya da uzun okurken Gündüz’ü seç; gökyüzü yine uzayda kalır.
+      </p>
+      <div className="row" role="group" aria-label="Görünüm">
+        {LOOKS.map(({ v, label }) => (
+          <button key={v} type="button" className="toggle" aria-pressed={look === v} onClick={() => setLook(v)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="muted small">Yalnızca bu cihazda geçerlidir.</p>
+    </section>
+  );
+}
+
+/** Hedef oranın iş yüküne etkisi: 237 kartla bir yıllık çalışmanın benzetiminden, %90’a göre */
+const LOAD: Record<number, string> = {
+  0.85: 'yaklaşık %20 daha az tekrar',
+  0.88: 'yaklaşık %10 daha az tekrar',
+  0.9: 'önerilen',
+  0.92: 'yaklaşık %15 daha çok tekrar',
+  0.95: 'yaklaşık %55 daha çok tekrar',
+};
+
 function StudySettings() {
   const { data, record } = useApp();
   if (!data) return null;
@@ -279,14 +316,12 @@ function StudySettings() {
       <label className="field">
         Hedef hatırlama oranı
         <span className="hint">
-          FSRS kartı, hatırlama olasılığın bu değerin altına düşerken getirir. %90 iyi bir denge; yükseltmek tekrar sayısını
-          hızla artırır.
+          Kart, hatırlama olasılığın bu değere inince gelir. Yükselttikçe tekrar sayısı, kazandırdığından hızlı artar.
         </span>
         <select value={s.retention} onChange={(e) => change('retention', Number(e.target.value))}>
           {[0.85, 0.88, 0.9, 0.92, 0.95].map((v) => (
             <option key={v} value={v}>
-              {pct(v)}
-              {v === 0.9 ? ' (önerilen)' : ''}
+              {pct(v)} · {LOAD[v]}
             </option>
           ))}
         </select>
