@@ -36,16 +36,16 @@ interface Outcome {
   ms: number;
 }
 
-const CURIOSITY: ReadonlyArray<{ v: Level; label: string; hint?: string }> = [
+const CURIOSITY: ReadonlyArray<{ v: Level; label: string }> = [
   { v: 1, label: 'Pek değil' },
   { v: 2, label: 'Biraz' },
   { v: 3, label: 'Çok' },
 ];
 
-const CONFIDENCE: ReadonlyArray<{ v: Level; label: string; hint?: string }> = [
-  { v: 1, label: 'Tahmin', hint: 'emin değilim' },
-  { v: 2, label: 'Sanırım', hint: 'büyük ihtimalle' },
-  { v: 3, label: 'Eminim', hint: 'kesin biliyorum' },
+const CONFIDENCE: ReadonlyArray<{ v: Level; label: string }> = [
+  { v: 1, label: 'Tahmin' },
+  { v: 2, label: 'Sanırım' },
+  { v: 3, label: 'Eminim' },
 ];
 
 /** Hatırlananın üç derecesi; "Zorlanarak" da doğru cevaptır, yanlışa verilirse bütün süreler şişer */
@@ -386,14 +386,14 @@ function CardRunner({
     <article className={`study-card d-${card.domain}${figure ? ' with-figure' : ''}`}>
       {figure}
       <div className="study-main">
-        <div className="row">
-          <span className={`chip chip-domain d-${card.domain}`}>{DOMAIN_LABELS[card.domain]}</span>
-          {isNew && <span className="chip chip-accent">Yeni kart</span>}
-          {isChoice && <span className="chip">Hangisi?</span>}
-          {state.flag && <span className="chip chip-warn">Hatalı işaretli</span>}
-        </div>
+        <p className="study-domain">
+          <span className={`dot${isNew ? ' hollow' : ''}`} aria-hidden />
+          {DOMAIN_LABELS[card.domain]}
+          {isNew && <span className="muted">yeni kart</span>}
+          {state.flag && <span className="serious">hatalı diye işaretledin</span>}
+        </p>
 
-        {card.context && <p className="context">{card.context}</p>}
+        {!answered && card.context && <p className="context">{card.context}</p>}
         <h2 className={`question${step === 'cevap' ? ' small' : ''}`}>{card.question}</h2>
 
         {step === 'soru' && (
@@ -443,7 +443,6 @@ function CardRunner({
                       {l.v}
                     </kbd>
                     {l.label}
-                    {l.hint && <small>{l.hint}</small>}
                   </button>
                 ))}
               </div>
@@ -453,7 +452,7 @@ function CardRunner({
                 isNew && <p className="muted small">Önce tahmin et: yanılsan bile cevabı daha iyi hatırlarsın.</p>
               )}
             </div>
-            {!isChoice && <p className="kbd-hint">Yazdıktan sonra Enter’a bas, ardından 1 · 2 · 3 ile seç.</p>}
+            {!isChoice && <p className="kbd-hint">Yazdıktan sonra Enter’a bas, ardından 1, 2 ya da 3 ile seç.</p>}
           </>
         )}
 
@@ -474,10 +473,10 @@ function CardRunner({
               </div>
             ) : (
               <>
-                <div className="answer-box">
-                  <span className="muted small">Doğru cevap</span>
-                  <span className="answer">{card.answer}</span>
-                </div>
+                <p className="answer">
+                  <span className="sr-only">Doğru cevap: </span>
+                  {card.answer}
+                </p>
                 <YourAnswer typed={typed} match={match} isNew={isNew} />
               </>
             )}
@@ -492,6 +491,8 @@ function CardRunner({
               </div>
             )}
 
+            {/* Bağlam cevaptan sonra gelir: telefonda cevap ilk ekranda görünsün */}
+            {card.context && <p className="context">{card.context}</p>}
             <p className="why-text">{card.why}</p>
 
             <Kunye card={card} all={all} />
@@ -622,13 +623,13 @@ function YourAnswer({ typed, match, isNew }: { typed: string; match: MatchResult
   }
   const badge =
     match === 'tam' ? (
-      <span className="chip chip-good">
-        <IconCheck width={14} height={14} /> Eşleşiyor
+      <span className="good">
+        <IconCheck width={16} height={16} aria-hidden /> eşleşiyor
       </span>
     ) : match === 'yakin' ? (
-      <span className="chip chip-accent">≈ Yakın</span>
+      <span className="near">çok yakın</span>
     ) : (
-      <span className="chip chip-warn">✗ Farklı</span>
+      <span className="serious">farklı</span>
     );
   return (
     <div className="yours">
@@ -735,7 +736,7 @@ function Summary({
           {confident.length > 0 && (
             <div className="stack">
               <h2>Emin olup yanıldıkların</h2>
-              <p className="sub">Yarın bir kez daha sorulacaklar: doğrusu pekişmezse eski yanlış geri gelir.</p>
+              <p className="muted">Yarın bir kez daha sorulacaklar: doğrusu pekişmezse eski yanlış geri gelir.</p>
               <ul className="plain">
                 {confident.map((c, i) => {
                   const card = data?.byId.get(c.cardId)?.card;

@@ -19,13 +19,15 @@ import {
   activeDays,
   calibration,
   confidentErrors,
-  forecast,
+  answerTrail,
+  dayStars,
   modelCheck,
   streak,
   trueRetention,
   typicalSeconds,
 } from '../src/lib/stats';
 import { studyDay, studyDayStart } from '../src/lib/dates';
+import { dotSize } from '../src/components/Plots';
 import { CardSchema, eventFilePath, parseEvents, slugDevice } from '../src/lib/schema';
 import { card, ev, review } from './helpers';
 
@@ -444,10 +446,48 @@ describe('istatistik', () => {
     expect(activeDays([review('a', at(16), 3), review('a', at(16), 3), review('a', at(19), 3)], now)).toBe(2);
   });
 
+  it('gün çizelgesinde kart günde bir kez, ilk denemesiyle sayılır', () => {
+    const now = new Date(2026, 9, 20, 12);
+    const at = (day: number, h: number) => new Date(2026, 9, day, h).toISOString();
+    const d = derive(
+      [card('tarih-0001'), card('bilim-0001')],
+      [
+        review('tarih-0001', at(18, 10), 1),
+        review('tarih-0001', at(18, 11), 3),
+        review('bilim-0001', at(20, 10), 3),
+        review('silinmis-0001', at(20, 10), 3),
+        review('bilim-0001', at(1, 10), 3), // on dört günden eski
+      ],
+    );
+    const { past } = dayStars(d, now);
+    expect(past).toHaveLength(14);
+    expect(past[11].stars).toEqual([{ cardId: 'tarih-0001', domain: 'tarih', ok: false }]);
+    expect(past[13].stars).toEqual([{ cardId: 'bilim-0001', domain: 'bilim', ok: true }]);
+    expect(past.reduce((a, x) => a + x.stars.length, 0)).toBe(2);
+  });
+
+  it('noktalar en kalabalık günde de sütuna sığar', () => {
+    for (const w of [8, 11.5, 27])
+      for (const n of [1, 10, 30, 90]) {
+        const s = dotSize(w, n);
+        const perRow = Math.max(1, Math.floor((w + 2) / (s + 2)));
+        expect(s).toBeLessThanOrEqual(Math.max(2, w));
+        if (s > 2) expect(Math.ceil(n / perRow) * (s + 2)).toBeLessThanOrEqual(150);
+      }
+  });
+
+  it('güven sonuçları eskiden yeniye ve sınırla gelir', () => {
+    const rs = [1, 3, 3].map((r, i) => review(`k${i}`, `2026-10-1${i}T09:00:00Z`, r as 1 | 3, { confidence: 3 }));
+    expect(answerTrail(rs, 3)).toEqual([false, true, true]);
+    expect(answerTrail(rs, 3, 2)).toEqual([true, true]);
+    expect(answerTrail(rs, 1)).toEqual([]);
+  });
+
   it('tahmin, gecikmiş kartları bugüne koyar', () => {
     const d = derive([card('tarih-0001')], [review('tarih-0001', '2026-01-01T10:00:00Z', 3)]);
-    const fc = forecast(d.states, new Date('2026-10-20T12:00:00Z'));
-    expect(fc[0].count).toBe(1);
+    const { next } = dayStars(d, new Date('2026-10-20T12:00:00Z'));
+    expect(next[0].stars).toEqual([{ cardId: 'tarih-0001', domain: 'tarih', ok: null }]);
+    expect(next.slice(1).every((x) => x.stars.length === 0)).toBe(true);
     expect(cardPhase(d.states[0])).toBe('tekrar');
     const missed = derive([card('tarih-0001')], [review('tarih-0001', '2026-01-01T10:00:00Z', 1)]);
     expect(cardPhase(missed.states[0])).toBe('ogreniliyor');

@@ -1,7 +1,7 @@
 import { DOMAINS, type Domain, type ReviewEvent } from './schema';
 import { cardPhase, type CardState, type Derived, type ReadingView } from './state';
 import { trials, type FSRS } from './srs';
-import { addDays, localDateKey, startOfWeek, studyDay, studyDayKey, studyDayStart } from './dates';
+import { addDays, localDateKey, startOfWeek, studyDay, studyDayStart } from './dates';
 
 export interface Rate {
   n: number;
@@ -101,16 +101,49 @@ export function domainBreakdown(d: Derived, now: Date): DomainRow[] {
   });
 }
 
-/** Önümüzdeki günlerde vadesi gelecek kart sayısı; ilk gün gecikmişleri de içerir */
-export function forecast(states: CardState[], now: Date, days = 14): Array<{ date: Date; count: number }> {
+/** Güven düzeyine göre son cevapların tek tek sonuçları, eskiden yeniye */
+export function answerTrail(reviews: ReviewEvent[], confidence: 1 | 2 | 3, limit = 40): boolean[] {
+  return realTries(reviews)
+    .filter((r) => r.confidence === confidence)
+    .slice(-limit)
+    .map(recalled);
+}
+
+export interface DayStar {
+  cardId: string;
+  domain: Domain;
+  /** O günkü ilk denemede hatırlandı mı; gelecek günlerde null */
+  ok: boolean | null;
+}
+
+export interface DayStars {
+  /** Eskiden yeniye, sonuncusu bugün */
+  past: Array<{ date: Date; stars: DayStar[] }>;
+  /** İlki bugün (gecikmişler dahil) */
+  next: Array<{ date: Date; stars: DayStar[] }>;
+}
+
+/** Geçen günlerde çalışılan, gelecek günlerde vadesi gelen kartlar; her kart günde bir kez sayılır */
+export function dayStars(d: Pick<Derived, 'states' | 'reviews'>, now: Date, days = 14): DayStars {
   const today = studyDay(now);
-  const out = Array.from({ length: days }, (_, i) => ({ date: studyDayStart(today + i), count: 0 }));
-  for (const s of states) {
-    if (s.isNew || s.suspended) continue;
-    const idx = Math.max(0, studyDay(s.fsrs.due) - today);
-    if (idx < days) out[idx].count++;
+  const past = Array.from({ length: days }, (_, i) => ({ date: studyDayStart(today - days + 1 + i), stars: [] as DayStar[] }));
+  const next = Array.from({ length: days }, (_, i) => ({ date: studyDayStart(today + i), stars: [] as DayStar[] }));
+  const domainOf = new Map(d.states.map((s) => [s.card.id, s.card.domain]));
+  const seen = new Set<string>();
+  for (const r of d.reviews) {
+    const day = studyDay(new Date(r.ts));
+    const slot = past[day - today + days - 1];
+    const domain = domainOf.get(r.cardId);
+    if (!slot || !domain || seen.has(`${r.cardId}|${day}`)) continue;
+    seen.add(`${r.cardId}|${day}`);
+    slot.stars.push({ cardId: r.cardId, domain, ok: recalled(r) });
   }
-  return out;
+  for (const s of d.states) {
+    if (s.isNew || s.suspended) continue;
+    next[Math.max(0, studyDay(s.fsrs.due) - today)]?.stars.push({ cardId: s.card.id, domain: s.card.domain, ok: null });
+  }
+  for (const { stars } of [...past, ...next]) stars.sort((a, b) => DOMAINS.indexOf(a.domain) - DOMAINS.indexOf(b.domain));
+  return { past, next };
 }
 
 /** Emin olup yanıldığın kartlar (en yeniden eskiye, kart başına bir kez) */
@@ -168,16 +201,6 @@ export function readingsPerWeek(readings: ReadingView[], now: Date, weeks = 8): 
   });
 }
 
-/** Günlük tekrar sayıları (son N gün) */
-export function reviewsPerDay(reviews: ReviewEvent[], now: Date, days = 14): Array<{ date: Date; count: number }> {
-  const counts = activityByDay(reviews);
-  const today = studyDay(now);
-  return Array.from({ length: days }, (_, i) => {
-    const date = studyDayStart(today + i - days + 1);
-    return { date, count: counts.get(studyDayKey(date)) ?? 0 };
-  });
-}
-
 /** Kart başına gerçek süre (sn): kullanıcının son kayıtlarının ortancası; az veri varken varsayılan */
 export function typicalSeconds(reviews: ReviewEvent[]): { yeni: number; tekrar: number } {
   const median = (phase: ReviewEvent['phase'], fallback: number) => {
@@ -189,16 +212,6 @@ export function typicalSeconds(reviews: ReviewEvent[]): { yeni: number; tekrar: 
     return ms.length < 5 ? fallback : Math.min(180, ms[Math.floor((ms.length - 1) / 2)]);
   };
   return { yeni: median('ontest', 60), tekrar: median('tekrar', 25) };
-}
-
-/** Her çalışma günü için tekrar sayısı */
-export function activityByDay(reviews: ReviewEvent[]): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const r of reviews) {
-    const k = studyDayKey(new Date(r.ts));
-    counts.set(k, (counts.get(k) ?? 0) + 1);
-  }
-  return counts;
 }
 
 export function pendingReadings(readings: ReadingView[]): ReadingView[] {

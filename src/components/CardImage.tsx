@@ -49,8 +49,8 @@ export function CardImage({
         <figcaption className="figure-credit">
           <a href={image.page} target="_blank" rel="noreferrer noopener">
             {image.credit}
-          </a>{' '}
-          · Wikimedia Commons
+          </a>
+          {', Wikimedia Commons'}
         </figcaption>
       )}
       {!failed && (

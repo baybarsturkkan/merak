@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app/context';
-import { localDateKey, monthLabel } from '../lib/dates';
+import { localDateKey, monthLabel, shortDate } from '../lib/dates';
 import { newId } from '../lib/dates';
-import { readingsThisWeek } from '../lib/stats';
+import { readingsPerWeek, readingsThisWeek } from '../lib/stats';
 import type { Reading } from '../lib/schema';
 import type { ReadingView } from '../lib/state';
-import { IconInfo } from '../components/Icons';
+import { Page, Part } from '../components/Page';
 
 const KINDS: Array<{ v: Reading['kind']; label: string }> = [
   { v: 'kitap', label: 'Kitap' },
@@ -39,6 +39,7 @@ export function cleanReading(r: Reading): Reading {
 export function Okuma() {
   const { data, record, now } = useApp();
   const [draft, setDraft] = useState<Reading | null>(null);
+  const [blank] = useState(emptyDraft);
   const [open, setOpen] = useState<string | null>(null);
 
   if (!data) return null;
@@ -58,98 +59,117 @@ export function Okuma() {
   const week = readingsThisWeek(data.readings, now);
   const goal = data.settings.weeklyReadingGoal;
 
-  return (
-    <div className="page">
-      <div className="page-head">
-        <h1>Okuma günlüğü</h1>
-        <p>Okuma miktarı, zekâ ve okuma becerisi hesaba katıldığında bile genel bilgiyi öngörüyor.</p>
-      </div>
+  const weeks = readingsPerWeek(data.readings, now);
+  const adding = draft && !draft.id;
+  const empty = data.readings.length === 0;
+  const form = (d: Reading, first = false) => (
+    // key: başka bir okumanın "Düzenle"sine basılınca form o okumayla yeniden kurulsun
+    <ReadingForm key={d.id || 'yeni'} draft={d} first={first} onCancel={first ? undefined : () => setDraft(null)} onSave={save} />
+  );
 
-      <div className="panel stack">
-        <div className="spread">
-          <div>
-            <strong>Bu hafta {week} okuma</strong>
-            <span className="muted"> · hedef {goal}</span>
-          </div>
-          {!draft && (
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setDraft(emptyDraft())}>
+  return (
+    <Page
+      title="Okuma günlüğü"
+      lead={
+        <p>
+          Genel bilgiyi en iyi öngören şeylerden biri ne kadar okuduğun; zekâ ve okuma becerisi hesaba katılsa bile. Yazdığın her
+          okumadan iki üç yeni yıldız çıkar.
+        </p>
+      }
+    >
+      <Part title="Bu hafta" note={<p>Haftalık hedefin {goal} okuma. Ayarlar’dan değiştirebilirsin.</p>}>
+        <div className="week">
+          <p className="lead">
+            {week === 0 ? 'Henüz okuma yok.' : week >= goal ? `${week} okuma, hedef tamam.` : `${week} okuma, ${goal - week} kaldı.`}
+          </p>
+          <span className="goal" aria-hidden>
+            {Array.from({ length: Math.max(goal, week) }, (_, i) => (
+              <i key={i} className={i < week ? undefined : 'hollow'} />
+            ))}
+          </span>
+          {!empty && !draft && (
+            <button type="button" className="btn btn-primary" onClick={() => setDraft(emptyDraft())}>
               Okuma ekle
             </button>
           )}
         </div>
-        <div className="meter" aria-hidden>
-          <span style={{ width: `${goal ? Math.min(100, (week / goal) * 100) : 0}%` }} />
-        </div>
-      </div>
+        {!empty && (
+          <ol className="weeks" aria-label="Son sekiz hafta">
+            {weeks.map((w, i) => (
+              <li key={i}>
+                <span aria-hidden>
+                  {Array.from({ length: Math.min(12, w.count) }, (_, k) => (
+                    <i key={k} />
+                  ))}
+                </span>
+                <small>
+                  {i === weeks.length - 1 ? 'bu hafta' : shortDate(w.start)}
+                  <span className="sr-only">: {w.count} okuma</span>
+                </small>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Part>
 
-      {draft && (
-        // key: başka bir okumanın "Düzenle"sine basılınca form o okumayla yeniden kurulsun
-        <ReadingForm key={draft.id || 'yeni'} draft={draft} onCancel={() => setDraft(null)} onSave={save} />
-      )}
-
-      <div className="callout">
-        <IconInfo />
-        <span>
-          Kart çıkarmak için bilgisayarda Claude Code’a <code>/okuma</code> yaz. Notların ne kadar zenginse kartlar o kadar
-          iyi olur. Bağlantı verirsen Claude sayfayı da okur.
-        </span>
-      </div>
-
-      {data.readings.length === 0 && !draft && (
-        <div className="panel empty">
-          <div className="big" aria-hidden>
-            📚
-          </div>
-          <p>Henüz okuma yok. İlk makaleni ya da kitabını ekle.</p>
-        </div>
+      {(adding || empty) && (
+        <Part
+          title={empty ? 'İlk okuman' : 'Yeni okuma'}
+          note={
+            <p>
+              Notların ne kadar zenginse kartlar o kadar iyi olur. Sonra bilgisayarda Claude Code’a <code>/okuma</code> yaz;
+              bağlantı verdiysen sayfayı da okur.
+            </p>
+          }
+        >
+          {form(adding ? draft : blank, empty)}
+        </Part>
       )}
 
       {[...groups].map(([month, items]) => (
-        <section key={month} className="panel">
-          <div className="panel-head">
-            <h2>{monthLabel(month)}</h2>
-            <span className="muted small">{items.length} okuma</span>
-          </div>
+        <Part key={month} title={monthLabel(month)} note={<p>{items.length} okuma</p>}>
           <div className="list">
-            {items.map((r) => (
-              <div key={r.id} className="list-item">
-                <button
-                  type="button"
-                  className="item-head"
-                  aria-expanded={open === r.id}
-                  onClick={() => setOpen(open === r.id ? null : r.id)}
-                >
-                  <div>
-                    <div className="item-title">{r.title}</div>
-                    <div className="item-meta">
-                      <span className="chip">{kindLabel(r.kind)}</span>
-                      {r.author && <span className="muted small">{r.author}</span>}
-                      <span className="muted small">{r.date.split('-').reverse().join('.')}</span>
-                    </div>
-                  </div>
-                  {r.cardIds.length ? (
-                    <span className="chip chip-good">{r.cardIds.length} kart</span>
-                  ) : (
-                    <span className="chip chip-accent">Kart bekliyor</span>
+            {items.map((r) =>
+              draft?.id === r.id ? (
+                <div key={r.id} className="list-item">
+                  {form(draft)}
+                </div>
+              ) : (
+                <div key={r.id} className="list-item">
+                  <button
+                    type="button"
+                    className="item-head"
+                    aria-expanded={open === r.id}
+                    onClick={() => setOpen(open === r.id ? null : r.id)}
+                  >
+                    <span>
+                      <span className="item-title">{r.title}</span>
+                      <span className="item-sub">
+                        {[r.author, r.author ? kindLabel(r.kind).toLocaleLowerCase('tr') : kindLabel(r.kind), r.date.split('-').reverse().join('.')].filter(Boolean).join(', ')}
+                      </span>
+                    </span>
+                    <span className={r.cardIds.length ? 'item-side' : 'item-side waiting'}>
+                      {r.cardIds.length ? `${r.cardIds.length} kart` : 'kart bekliyor'}
+                    </span>
+                  </button>
+                  {open === r.id && (
+                    <ReadingDetail
+                      reading={r}
+                      onEdit={() => setDraft({ ...r })}
+                      onDelete={() => {
+                        if (confirm(`“${r.title}” günlükten silinsin mi? Kartları silinmez.`)) {
+                          record({ type: 'okuma-sil', readingId: r.id });
+                        }
+                      }}
+                    />
                   )}
-                </button>
-                {open === r.id && (
-                  <ReadingDetail
-                    reading={r}
-                    onEdit={() => setDraft({ ...r })}
-                    onDelete={() => {
-                      if (confirm(`"${r.title}" günlükten silinsin mi? Kartları silinmez.`)) {
-                        record({ type: 'okuma-sil', readingId: r.id });
-                      }
-                    }}
-                  />
-                )}
-              </div>
-            ))}
+                </div>
+              ),
+            )}
           </div>
-        </section>
+        </Part>
       ))}
-    </div>
+    </Page>
   );
 }
 
@@ -190,33 +210,33 @@ export function ReadingForm({
   draft,
   onSave,
   onCancel,
-  heading,
+  first = false,
 }: {
   draft: Reading;
   onSave: (r: Reading) => void;
-  onCancel: () => void;
-  heading?: string;
+  onCancel?: () => void;
+  /** Sayfada kendiliğinden açık duran form: odağı ve kaydırmayı ele geçirmez */
+  first?: boolean;
 }) {
   const [r, setR] = useState<Reading>(draft);
   const set = (patch: Partial<Reading>) => setR((x) => ({ ...x, ...patch }));
   const formRef = useRef<HTMLFormElement>(null);
-  // Listenin aşağısında "Düzenle"ye basılınca form sayfanın üstünde açılır; görünür olsun
+  // Açılan form ekranın dışında kalmasın
   useEffect(() => {
-    formRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, []);
+    if (!first) formRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [first]);
   return (
     <form
       ref={formRef}
-      className="panel stack"
+      className="sheet"
       onSubmit={(e) => {
         e.preventDefault();
         if (r.title.trim()) onSave(r);
       }}
     >
-      <h2>{heading ?? (draft.id ? 'Okumayı düzenle' : 'Yeni okuma')}</h2>
       <label className="field">
         Başlık
-        <input type="text" required value={r.title} onChange={(e) => set({ title: e.target.value })} autoFocus />
+        <input type="text" required value={r.title} onChange={(e) => set({ title: e.target.value })} autoFocus={!first} />
       </label>
       <div className="grid-2">
         <label className="field">
@@ -249,11 +269,13 @@ export function ReadingForm({
       </label>
       <div className="row">
         <button type="submit" className="btn btn-primary">
-          Kaydet
+          {draft.id ? 'Kaydet' : 'Günlüğe ekle'}
         </button>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
-          Vazgeç
-        </button>
+        {onCancel && (
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            Vazgeç
+          </button>
+        )}
       </div>
     </form>
   );

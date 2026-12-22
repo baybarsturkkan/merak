@@ -4,7 +4,7 @@ import { go } from '../app/router';
 import { dueLabel, num, pct } from '../app/format';
 import { introducedToday, type CardState, type Derived } from '../lib/state';
 import { isDue, recallNow, tourSize } from '../lib/srs';
-import { activeDays, pendingReadings, readingsThisWeek, streak, trueRetention, typicalSeconds } from '../lib/stats';
+import { pendingReadings, streak, trueRetention, typicalSeconds } from '../lib/stats';
 import { addDays } from '../lib/dates';
 import { GUIDE_AREA_LABELS } from '../lib/schema';
 import { suggestItem } from '../lib/guide';
@@ -64,8 +64,6 @@ function Home({ data }: { data: Derived }) {
   const recent = trueRetention(data.reviews, addDays(now, -30));
   const retention = recent.n > 0 ? recent : trueRetention(data.reviews, new Date(0));
   const days = streak(data.reviews, now);
-  const month = activeDays(data.reviews, now);
-  const weekReads = readingsThisWeek(data.readings, now);
   const flagged = data.states.filter((s) => s.flag).length;
   const star = selected ? data.byId.get(selected) : undefined;
 
@@ -120,6 +118,8 @@ function Home({ data }: { data: Derived }) {
             <StarCard
               state={star}
               recall={recallNow(star, data.scheduler, at)}
+              target={data.settings.retention}
+              due={isDue(star, at)}
               now={now}
               onClose={() => setSelected(null)}
             />
@@ -158,34 +158,15 @@ function Home({ data }: { data: Derived }) {
           </div>
         )}
 
-        <dl className="home-facts">
-          <div>
-            <dt>Yörüngede</dt>
-            <dd>
-              {num(learned.length)}
-              <small> / {num(active.length)}</small>
-            </dd>
+        {learned.length > 0 && (
+          <div className="home-facts">
+            <p>
+              {num(active.length)} yıldızdan {num(learned.length)} tanesi yörüngede.
+              {retention.n > 0 && ` Sorulduğunda ${pct(retention.rate)} oranında hatırlıyorsun.`}
+              {days > 1 && ` ${num(days)} gündür çalışıyorsun.`} <a href="#/istatistik">Ayrıntılı sonuçlar</a>
+            </p>
           </div>
-          <div>
-            <dt>Gerçek hatırlama</dt>
-            <dd>{pct(retention.rate)}</dd>
-          </div>
-          <div>
-            {/* Kopmuş seriyi “0 gün” diye göstermek insanı bıraktırır; onun yerine son bir ay */}
-            <dt>{days > 1 ? 'Seri' : 'Son 30 günde'}</dt>
-            <dd>
-              {days > 1 ? days : month}
-              <small> gün</small>
-            </dd>
-          </div>
-          <div>
-            <dt>Bu hafta okuma</dt>
-            <dd>
-              {weekReads}
-              <small> / {data.settings.weeklyReadingGoal}</small>
-            </dd>
-          </div>
-        </dl>
+        )}
       </section>
 
       <Fading states={due} data={data} now={now} onPick={setSelected} />

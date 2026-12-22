@@ -14,11 +14,18 @@ Bilimsel bulgulara dayalı genel kültür uygulaması. Dayanak: “Genel Kültü
 
 Tasarım fikri: **bildiklerin bir gökyüzü, ortasındaki karadelik unutmak.** Her kart bir yıldız; açısı alanı, karadeliğe uzaklığı o anki hatırlama olasılığıdır. Tekrar etmediğin yıldız içeri kayar, kesikli çizgiyi geçince tekrar vakti gelmiştir; tekrar edince yörüngesine döner. Yeni kartlar dış halkadaki tozdur. Zemin uzay (`#070813`), vurgu toplanma diskinin kehribarı (`#ffb45e`), her alanın bir yıldız rengi var; yazı tipleri Alegreya + Hanken Grotesk. Karadelik süs değil, hesaptır: ışığın Schwarzschild uzay-zamanındaki yolu çözülür. Ayarlar’daki “Gündüz” görünümü (`:root[data-theme='light']`) okuma için açık zemindir; gökyüzü ikisinde de uzaydır.
 
+Arayüz kuralları:
+- **Tek ölçek:** solda karadelik (unutmak), sağda güvenli yörünge, kesikli çizgi tekrar hedefi. Hatırlama gösteren her yer bunu kullanır (`RecallAxis` + `AxisStar`). **Bir nokta = bir kart**, rengi alanı (güven bölümünde bir soru, okuma günlüğünde bir okuma); dolu nokta hatırlanan ya da öğrenilmiş, boş nokta hatırlanmayan ya da henüz doğmamış. Çubuk grafik ve büyük rakamlı kutucuk ekleme.
+- **İç sayfalar `Page` + `Part` ile kurulur:** başlık ve açıklama sol sütunda, içerik sağda. Bölümleri kutuya koyma; çerçeve yalnızca doldurulan forma (`.sheet`), çalışma kartına ve gökyüzünün üstünde duran yıldız künyesine.
+- **Hap etiket, emoji, “A · B · C” dizisi yok.** Durum ve tür düz yazıyla, virgülle yazılır; alanı renkli nokta gösterir.
+- Boş durum ne yapılacağını söyler. Yazı boyları `--fs-1…4`; başlık ve cevap Alegreya.
+- Renk tek başına bilgi taşımaz: ekran okuyucu metni (`.sr-only`) ve yazılı karşılığı bulunur. Yeni ekranı 390 ve 1440 pikselde, iki görünümde dene.
+
 Önemli dosyalar:
 - `src/lib/schema.ts` (kart, olay, rehber şeması), `src/lib/state.ts` (olaylardan durum), `src/lib/srs.ts` (FSRS, `step`, `preview`, `isDue`, `recallNow`, oturum kuyruğu, merak ve zorluğa göre yeni kart seçimi), `src/lib/dates.ts` (çalışma günü), `src/lib/stats.ts`, `src/lib/match.ts` (cevap karşılaştırma).
 - `src/lib/orbit.ts` (yıldızların yörüngesi), `src/lib/atlas.ts` (çağ ölçeği, çağdaşlar), `src/lib/games.ts` (oyun kuralları), `src/lib/pair.ts` (karekodla cihaz bağlama), `src/lib/reminder.ts` (takvim hatırlatıcısı).
 - `src/store/sync.ts` (önbellek + gönderim kuyruğu).
-- `src/pages/Bugun.tsx` + `src/components/Sky.tsx` (ana sayfa, gökyüzü), `src/components/blackhole.ts` (WebGL2 karadelik; WebGL yoksa CSS ışıması kalır), `src/components/Starfield.tsx` (arka plan), `src/app/theme.ts` (görünüm), `src/pages/Atlas.tsx` + `src/components/Globe.tsx` (küre, zaman yolculuğu), `src/pages/Oyun.tsx`, `src/pages/Calisma.tsx` (çalışma akışı), `src/components/WhyInterval.tsx` (“Neden bu süreler?”), `src/pages/Rehber.tsx`, `src/components/Kunye.tsx` (kartın yılı, yeri, çağdaşları).
+- `src/pages/Bugun.tsx` + `src/components/Sky.tsx` (ana sayfa, gökyüzü), `src/components/blackhole.ts` (WebGL2 karadelik; WebGL yoksa CSS ışıması kalır), `src/components/Starfield.tsx` (arka plan), `src/app/theme.ts` (görünüm), `src/pages/Atlas.tsx` + `src/components/Globe.tsx` (küre, zaman yolculuğu), `src/pages/Oyun.tsx`, `src/pages/Calisma.tsx` (çalışma akışı), `src/components/WhyInterval.tsx` (“Neden bu süreler?”), `src/components/Page.tsx` (sayfa iskeleti, alan listesi), `src/components/Plots.tsx` (ölçek ve nokta çizimleri), `src/pages/Rehber.tsx`, `src/components/Kunye.tsx` (kartın yılı, yeri, çağdaşları).
 
 ## Komutlar
 

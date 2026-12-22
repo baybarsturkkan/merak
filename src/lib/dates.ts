@@ -46,11 +46,6 @@ export function studyDayStart(day: number): Date {
   return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), DAY_START_HOUR);
 }
 
-/** Çalışma gününün YYYY-MM-DD anahtarı */
-export function studyDayKey(d: Date): string {
-  return localDateKey(shifted(d));
-}
-
 /** Gün sayısını kısa Türkçe metne çevirir: "3 gün", "2 ay", "1,5 yıl" */
 export function formatDays(d: number): string {
   if (d < 30) return `${Math.round(d)} gün`;

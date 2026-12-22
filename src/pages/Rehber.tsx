@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useApp } from '../app/context';
 import { findInLog, orderedItems, readingKind, sortGuides } from '../lib/guide';
 import {
@@ -13,7 +13,8 @@ import {
   type SourceKind,
 } from '../lib/schema';
 import type { ReadingView } from '../lib/state';
-import { IconCheck, IconInfo, IconSpark } from '../components/Icons';
+import { IconCheck, IconSpark } from '../components/Icons';
+import { AreaNav, Page } from '../components/Page';
 import { ReadingForm, cleanReading, emptyDraft } from './Okuma';
 
 const AREA_KEY = 'merak:rehber-alan';
@@ -55,35 +56,24 @@ export function Rehber() {
   const [draft, setDraft] = useState<{ item: GuideItem; reading: Reading } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
-  // Telefonda seçili alan sekmesi yatay şeritte görünür olsun (sayfayı dikey kaydırmadan)
-  useEffect(() => {
-    const el = document.querySelector<HTMLElement>('.area-tab[aria-pressed="true"]');
-    const strip = el?.parentElement;
-    if (!el || !strip || strip.scrollWidth <= strip.clientWidth) return;
-    const a = el.getBoundingClientRect();
-    const s = strip.getBoundingClientRect();
-    strip.scrollLeft += a.left + a.width / 2 - (s.left + s.width / 2);
-  }, [area, sorted.length, !!data]);
-
   if (!data) return null;
 
   if (sorted.length === 0) {
     return (
-      <div className="page">
-        <div className="page-head">
-          <h1>Rehber</h1>
-          <p>Alanlara göre seçilmiş kitaplar, podcast’ler, belgeseller ve dersler.</p>
-        </div>
-        <div className="panel empty">
-          <div className="big" aria-hidden>
-            🧭
-          </div>
-          <p>
-            Rehber henüz hazırlanmamış. Bilgisayarda Claude Code’a <code>/rehber</code> yaz; alanlara göre kaynak araştırıp
-            buraya eklesin.
-          </p>
-        </div>
-      </div>
+      <Page
+        title="Rehber"
+        lead={
+          <>
+            <p className="lead">Rehber henüz hazır değil.</p>
+            <p>
+              Bilgisayarda Claude Code’a <code>/rehber</code> yaz; alanlara göre kitap, podcast, belgesel ve ders araştırıp buraya
+              eklesin.
+            </p>
+          </>
+        }
+      >
+        {null}
+      </Page>
     );
   }
 
@@ -127,171 +117,157 @@ export function Rehber() {
     });
   };
 
+  const count = (n: number, word: string) => (n ? `${n} ${word}` : '');
   return (
-    <div className="page">
-      <div className="page-head">
-        <h1>Rehber</h1>
+    <Page
+      title="Rehber"
+      lead={
         <p>
-          Alanlara göre seçilmiş kitaplar, podcast’ler, belgeseller ve dersler. Popüler yazarlara ve dergilere aşinalık genel
-          bilgiyi güçlü biçimde öngörüyor; geniş okumak, tek alanda derinleşmek kadar değerli.
+          Alanlara göre seçilmiş kitaplar, podcast’ler, belgeseller ve dersler. Geniş okumak, tek alanda derinleşmek kadar değerli.
         </p>
-      </div>
-
-      <nav className="area-tabs" aria-label="Alanlar">
-        {sorted.map((g) => (
-          <button
-            key={g.area}
-            type="button"
-            className="area-tab"
-            aria-pressed={g.area === guide.area}
-            onClick={() => setArea(g.area)}
-          >
-            <span className={`dot d-${g.area}`} aria-hidden />
-            {GUIDE_AREA_LABELS[g.area]}
-            {g.area !== 'genel' && (data.domainCuriosity[g.area] ?? 0) >= 2.5 && (
-              <IconSpark width={14} height={14} aria-label="Merakın yüksek olduğu alan" />
-            )}
-          </button>
-        ))}
-      </nav>
-
-      <section className="panel stack">
-        <div className="spread">
-          <h2>{GUIDE_AREA_LABELS[guide.area]}</h2>
-          <span className="muted small">
-            {doneCount}/{guide.items.length} günlükte
-          </span>
-        </div>
-        <p>{guide.intro}</p>
-        <p className="muted small">
-          {guide.items.length} kaynak · {guide.items.filter((i) => i.lang === 'tr').length} Türkçe ·{' '}
-          {guide.items.filter((i) => i.free).length} ücretsiz · güncelleme {dateLabel(guide.updatedAt)}
-        </p>
-      </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <h2>Yol haritası</h2>
-          <span className="muted small">sırayla ilerle</span>
-        </div>
-        <ol className="roadmap">
-          {guide.path.map((step, i) => (
-            <li key={i} className="step">
-              <span className="step-num" aria-hidden>
-                {i + 1}
-              </span>
-              <div className="step-body">
-                <strong>{step.title}</strong>
-                <p className="muted small">{step.text}</p>
-                {step.items.length > 0 && (
-                  <div className="step-items">
-                    {step.items.map((id) => {
-                      const it = byId.get(id);
-                      if (!it) return null;
-                      const done = !!findInLog(it, data.readings);
-                      return (
-                        <button key={id} type="button" className={`step-item${done ? ' done' : ''}`} onClick={() => reveal(id)}>
-                          {done && <IconCheck width={14} height={14} />}
-                          {it.title}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section className="panel stack">
-        <div className="panel-head" style={{ marginBottom: 0 }}>
-          <h2>Kaynaklar</h2>
-          <span className="muted small">{visible.length} kaynak</span>
-        </div>
-        <div className="row">
-          <select
-            value={kind}
-            onChange={(e) => setKind(e.target.value as SourceKind | 'hepsi')}
-            aria-label="Tür"
-            style={{ width: 'auto', minHeight: 36, padding: '6px 10px' }}
-          >
-            <option value="hepsi">Tüm türler</option>
-            {kindsHere.map((k) => (
-              <option key={k} value={k}>
-                {SOURCE_KIND_LABELS[k]}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="toggle" aria-pressed={onlyTr} onClick={() => setOnlyTr((v) => !v)}>
-            Yalnızca Türkçe
-          </button>
-          <button type="button" className="toggle" aria-pressed={onlyFree} onClick={() => setOnlyFree((v) => !v)}>
-            Yalnızca ücretsiz
-          </button>
+      }
+    >
+      <div className="split">
+        <div className="split-side">
+          <AreaNav
+            items={sorted.map((g) => ({
+              key: g.area,
+              label: GUIDE_AREA_LABELS[g.area],
+              extra:
+                g.area !== 'genel' && (data.domainCuriosity[g.area] ?? 0) >= 2.5 ? (
+                  <IconSpark width={16} height={16} aria-label="Merakın yüksek olduğu alan" />
+                ) : undefined,
+            }))}
+            value={guide.area}
+            onChange={setArea}
+          />
         </div>
 
-        {visible.length === 0 && <p className="muted small">Bu filtrelere uyan kaynak yok.</p>}
+        <div className={`split-main guide d-${guide.area}`}>
+          <section>
+            <h2>{GUIDE_AREA_LABELS[guide.area]}</h2>
+            <p className="lead">{guide.intro}</p>
+            <p className="muted small">
+              {[
+                `${guide.items.length} kaynak`,
+                count(guide.items.filter((i) => i.lang === 'tr').length, 'Türkçe'),
+                count(guide.items.filter((i) => i.free).length, 'ücretsiz'),
+                count(doneCount, 'günlüğünde'),
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              . Son güncelleme {dateLabel(guide.updatedAt)}.
+            </p>
+          </section>
 
-        {LEVELS.map((level) => {
-          const group = visible.filter((i) => i.level === level);
-          if (!group.length) return null;
-          return (
-            <div key={level} className="stack" style={{ gap: 0 }}>
-              <span className="prompt-label">{LEVEL_LABELS[level]}</span>
-              <div className="list">
-                {group.map((it) => (
-                  <SourceRow
-                    key={it.id}
-                    item={it}
-                    inLog={findInLog(it, data.readings)}
-                    open={open === it.id}
-                    onToggle={() => setOpen(open === it.id ? null : it.id)}
-                    onLog={() => startLog(it)}
-                    saved={saved === it.id}
-                    form={
-                      draft?.item.id === it.id ? (
-                        <ReadingForm
-                          heading="Günlüğe ekle"
-                          draft={draft.reading}
-                          onCancel={() => setDraft(null)}
-                          onSave={(r) => {
-                            record({ type: 'okuma', reading: cleanReading(r) });
-                            setDraft(null);
-                            setSaved(it.id);
-                          }}
-                        />
-                      ) : null
-                    }
-                  />
-                ))}
+          <section>
+            <h2>Yol haritası</h2>
+            <ol className="route">
+              {guide.path.map((step, i) => {
+                const items = step.items.flatMap((id) => byId.get(id) ?? []);
+                const read = items.filter((it) => findInLog(it, data.readings)).length;
+                return (
+                  <li key={i} className={items.length > 0 && read === items.length ? 'done' : undefined}>
+                    <h3>{step.title}</h3>
+                    <p>{step.text}</p>
+                    {items.length > 0 && (
+                      <p className="route-items">
+                        {items.map((it) => (
+                          <button key={it.id} type="button" className="link-btn" onClick={() => reveal(it.id)}>
+                            {findInLog(it, data.readings) && <IconCheck width={15} height={15} aria-label="Günlüğünde" />}
+                            {it.title}
+                          </button>
+                        ))}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+
+          <section>
+            <div className="spread">
+              <h2>Kaynaklar</h2>
+              <div className="row">
+                <select
+                  className="compact"
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value as SourceKind | 'hepsi')}
+                  aria-label="Tür"
+                >
+                  <option value="hepsi">Bütün türler</option>
+                  {kindsHere.map((k) => (
+                    <option key={k} value={k}>
+                      {SOURCE_KIND_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="toggle" aria-pressed={onlyTr} onClick={() => setOnlyTr((v) => !v)}>
+                  Türkçe
+                </button>
+                <button type="button" className="toggle" aria-pressed={onlyFree} onClick={() => setOnlyFree((v) => !v)}>
+                  Ücretsiz
+                </button>
               </div>
             </div>
-          );
-        })}
-      </section>
 
-      {guide.tips.length > 0 && (
-        <section className="panel">
-          <div className="panel-head">
-            <h2>İpuçları</h2>
-          </div>
-          <ul className="plain tips">
-            {guide.tips.map((t, i) => (
-              <li key={i}>{t}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+            {visible.length === 0 && <p className="muted">Bu seçime uyan kaynak yok. Filtrelerden birini kaldır.</p>}
 
-      <div className="callout">
-        <IconInfo />
-        <span>
-          Bir kaynağı bitirince “Günlüğe ekle” de; Claude Code’da <code>/okuma</code> ondan kart çıkarır. Rehberi genişletmek ya
-          da merakına göre yenilemek için <code>/rehber</code> yaz.
-        </span>
+            {LEVELS.map((level) => {
+              const group = visible.filter((i) => i.level === level);
+              if (!group.length) return null;
+              return (
+                <div key={level} className="level">
+                  <h3>{LEVEL_LABELS[level]}</h3>
+                  <div className="list">
+                    {group.map((it) => (
+                      <SourceRow
+                        key={it.id}
+                        item={it}
+                        inLog={findInLog(it, data.readings)}
+                        open={open === it.id}
+                        onToggle={() => setOpen(open === it.id ? null : it.id)}
+                        onLog={() => startLog(it)}
+                        saved={saved === it.id}
+                        form={
+                          draft?.item.id === it.id ? (
+                            <ReadingForm
+                              draft={draft.reading}
+                              onCancel={() => setDraft(null)}
+                              onSave={(r) => {
+                                record({ type: 'okuma', reading: cleanReading(r) });
+                                setDraft(null);
+                                setSaved(it.id);
+                              }}
+                            />
+                          ) : null
+                        }
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+
+          {guide.tips.length > 0 && (
+            <section>
+              <h2>İpuçları</h2>
+              <ul className="plain">
+                {guide.tips.map((t, i) => (
+                  <li key={i}>{t}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <p className="muted small">
+            Rehberi genişletmek ya da merakına göre yenilemek için Claude Code’a <code>/rehber</code> yaz.
+          </p>
+        </div>
       </div>
-    </div>
+    </Page>
   );
 }
 
@@ -315,20 +291,17 @@ function SourceRow({
   return (
     <div className="list-item" id={`kaynak-${item.id}`}>
       <button type="button" className="item-head" aria-expanded={open} onClick={onToggle}>
-        <div>
-          <div className="item-title">{item.title}</div>
-          {item.author && <div className="muted small">{item.author}</div>}
-          <div className="item-meta">
-            <span className="chip">{SOURCE_KIND_LABELS[item.kind]}</span>
-            <span className={`chip${item.lang === 'tr' ? ' chip-accent' : ''}`}>{item.lang === 'tr' ? 'Türkçe' : 'İngilizce'}</span>
-            {item.free && <span className="chip">Ücretsiz</span>}
-            {inLog && (
-              <span className="chip chip-good">
-                <IconCheck width={12} height={12} /> Günlükte
-              </span>
-            )}
-          </div>
-        </div>
+        <span>
+          <span className="item-title">{item.title}</span>
+          {item.author && <span className="item-sub">{item.author}</span>}
+        </span>
+        <span className={inLog ? 'item-side good' : 'item-side'}>
+          {inLog
+            ? 'günlüğünde'
+            : [SOURCE_KIND_LABELS[item.kind], item.lang === 'tr' ? 'Türkçe' : 'İngilizce', item.free && 'ücretsiz']
+                .filter(Boolean)
+                .join(', ')}
+        </span>
       </button>
       {open && (
         <div className="item-body">
@@ -336,24 +309,21 @@ function SourceRow({
           <p>{item.why}</p>
           {item.size && <p className="muted small">{item.size}</p>}
           {saved && (
-            <div className="callout callout-good">
-              <IconCheck />
-              <span>
-                Günlüğe eklendi. Claude Code’da <code>/okuma</code> yazınca bu kaynaktan kart çıkarılır.
-              </span>
-            </div>
+            <p className="good" role="status">
+              Günlüğe eklendi. Claude Code’da <code>/okuma</code> yazınca bu kaynaktan kart çıkarılır.
+            </p>
           )}
           {form ?? (
             <div className="row">
               {item.url && (
                 <a className="btn btn-sm" href={item.url} target="_blank" rel="noreferrer noopener">
-                  Aç ↗
+                  Kaynağı aç
                 </a>
               )}
               {inLog ? (
                 <span className="muted small">
                   {inLog.date.split('-').reverse().join('.')} tarihinde günlüğe eklendi
-                  {inLog.cardIds.length ? ` · ${inLog.cardIds.length} kart` : ''}
+                  {inLog.cardIds.length ? `, ${inLog.cardIds.length} kart çıktı` : ''}
                 </span>
               ) : (
                 <button type="button" className="btn btn-primary btn-sm" onClick={onLog}>

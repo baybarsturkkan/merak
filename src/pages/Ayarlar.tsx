@@ -10,6 +10,7 @@ import type { SyncState } from '../store/sync';
 import { googleCalendarUrl, reminderIcs } from '../lib/reminder';
 import type { PairPayload } from '../lib/pair';
 import { IconCheck, IconWarn } from '../components/Icons';
+import { Page, Part } from '../components/Page';
 
 const ShowPairing = lazy(() => import('../components/Pairing').then((m) => ({ default: m.ShowPairing })));
 const ScanPairing = lazy(() => import('../components/Pairing').then((m) => ({ default: m.ScanPairing })));
@@ -17,16 +18,17 @@ const ScanPairing = lazy(() => import('../components/Pairing').then((m) => ({ de
 export function Ayarlar({ welcome = false }: { welcome?: boolean }) {
   const { engine } = useApp();
   return (
-    <div className="page">
-      <div className="page-head">
-        <h1>{welcome ? 'Merak’a hoş geldin' : 'Ayarlar'}</h1>
-        {welcome && (
-          <p>
+    <Page
+      title={welcome ? 'Merak’a hoş geldin' : 'Ayarlar'}
+      lead={
+        welcome && (
+          <p className="lead">
             Kartların ve ilerlemen özel GitHub deponda durur. Başka bir cihazın bağlıysa ondaki karekodu tara; ilk cihazınsa
             bir kez token gir. Sonra bütün cihazların kendiliğinden eşitlenir.
           </p>
-        )}
-      </div>
+        )
+      }
+    >
       {welcome && <JoinPanel />}
       {engine && !welcome && (
         <>
@@ -40,7 +42,7 @@ export function Ayarlar({ welcome = false }: { welcome?: boolean }) {
       <ConnectionPanel />
       <InstallPanel />
       <AboutPanel />
-    </div>
+    </Page>
   );
 }
 
@@ -54,34 +56,36 @@ function JoinPanel() {
     go('bugun');
   };
   return (
-    <section className="panel stack">
-      <h2>Başka cihazından bağla</h2>
-      <p className="sub">Bağlı bilgisayarında Ayarlar’ı aç, “Karekod göster”e bas.</p>
+    <Part
+      title="Başka cihazından bağla"
+      note={<p>Bağlı bilgisayarında Ayarlar’ı aç, “Karekod göster”e bas.</p>}
+    >
       <Suspense fallback={null}>
         <ScanPairing onPaired={pair} />
       </Suspense>
-    </section>
+    </Part>
   );
 }
 
 function PhonePanel() {
   const { conn } = useApp();
   return (
-    <section className="panel stack">
-      <h2>Telefonunu bağla</h2>
+    <Part
+      title="Telefonunu bağla"
+    >
       {conn.token && !conn.useLocal ? (
         <>
-          <p className="sub">Token kopyalamana gerek yok. Karekodu telefondaki Merak’la tara, yanındaki kodu yaz.</p>
+          <p>Token kopyalamana gerek yok. Karekodu telefondaki Merak’la tara, yanındaki kodu yaz.</p>
           <Suspense fallback={null}>
             <ShowPairing conn={conn} />
           </Suspense>
         </>
       ) : (
-        <p className="sub">
+        <p>
           Burada yerel veri klasörü kullanılıyor, taşınacak bir bağlantı yok. Karekod, token ile bağlı cihazlarda çıkar.
         </p>
       )}
-    </section>
+    </Part>
   );
 }
 
@@ -104,11 +108,10 @@ function ReminderPanel() {
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   };
   return (
-    <section className="panel stack">
-      <h2>Günlük hatırlatıcı</h2>
-      <p className="sub">
-        Yıldızlar sen bakmazken karadeliğe kayar. Takvimine her gün yinelenen kısa bir etkinlik ekle; bildirimi takvimin gönderir.
-      </p>
+    <Part
+      title="Günlük hatırlatıcı"
+      note={<p>Takvimine her gün yinelenen kısa bir etkinlik ekler; bildirimi takvimin gönderir.</p>}
+    >
       <label className="field" style={{ maxWidth: 180 }}>
         Saat
         <input type="time" value={time} onChange={(e) => change(e.target.value)} />
@@ -122,7 +125,7 @@ function ReminderPanel() {
         </a>
       </div>
       <p className="muted small">Dosya iPhone, Mac ve Outlook takvimlerinde açılır.</p>
-    </section>
+    </Part>
   );
 }
 
@@ -170,11 +173,7 @@ function ConnectionPanel() {
   };
 
   return (
-    <section className="panel stack">
-      <div className="panel-head" style={{ marginBottom: 0 }}>
-        <h2>Bağlantı</h2>
-        {engine && <span className="chip chip-good">Bağlı</span>}
-      </div>
+    <Part title="Bağlantı" note={engine ? <p className="good">Bu cihaz bağlı.</p> : undefined}>
 
       {dev && (
         <label className="checkbox">
@@ -254,7 +253,7 @@ function ConnectionPanel() {
           </ol>
         </details>
       )}
-    </section>
+    </Part>
   );
 }
 
@@ -267,11 +266,10 @@ const LOOKS: Array<{ v: Look; label: string }> = [
 function LookPanel() {
   const look = useLook();
   return (
-    <section className="panel stack">
-      <h2>Görünüm</h2>
-      <p className="sub">
-        Küçük yazı, açık zeminde daha kolay okunur. Güneşte ya da uzun okurken Gündüz’ü seç; gökyüzü yine uzayda kalır.
-      </p>
+    <Part
+      title="Görünüm"
+      note={<p>Küçük yazı açık zeminde daha kolay okunur. Güneşte ya da uzun okurken Gündüz’ü seç; gökyüzü yine uzayda kalır.</p>}
+    >
       <div className="row" role="group" aria-label="Görünüm">
         {LOOKS.map(({ v, label }) => (
           <button key={v} type="button" className="toggle" aria-pressed={look === v} onClick={() => setLook(v)}>
@@ -280,7 +278,7 @@ function LookPanel() {
         ))}
       </div>
       <p className="muted small">Yalnızca bu cihazda geçerlidir.</p>
-    </section>
+    </Part>
   );
 }
 
@@ -311,8 +309,10 @@ function StudySettings() {
     input.value = String(change(key, raw === '' ? NaN : Math.round(Number(raw))));
   };
   return (
-    <section className="panel stack">
-      <h2>Çalışma</h2>
+    <Part
+      title="Çalışma"
+      note={<p>Bütün cihazlarında geçerlidir.</p>}
+    >
       <label className="field">
         Hedef hatırlama oranı
         <span className="hint">
@@ -321,7 +321,7 @@ function StudySettings() {
         <select value={s.retention} onChange={(e) => change('retention', Number(e.target.value))}>
           {[0.85, 0.88, 0.9, 0.92, 0.95].map((v) => (
             <option key={v} value={v}>
-              {pct(v)} · {LOAD[v]}
+              {pct(v)}, {LOAD[v]}
             </option>
           ))}
         </select>
@@ -350,8 +350,7 @@ function StudySettings() {
           />
         </label>
       </div>
-      <p className="muted small">Ayarlar tüm cihazlarında geçerlidir.</p>
-    </section>
+    </Part>
   );
 }
 
@@ -367,8 +366,9 @@ function SyncPanel() {
   const [error, setError] = useState<string | null>(null);
   if (!engine) return null;
   return (
-    <section className="panel stack">
-      <h2>Senkron</h2>
+    <Part
+      title="Senkron"
+    >
       <dl className="kv">
         <dt>Kaynak</dt>
         <dd>{engine && conn.useLocal && import.meta.env.DEV ? 'yerel veri/ klasörü' : conn.repo}</dd>
@@ -409,36 +409,38 @@ function SyncPanel() {
           <span>{error}</span>
         </div>
       )}
-    </section>
+    </Part>
   );
 }
 
 function InstallPanel() {
   return (
-    <section className="panel stack">
-      <h2>Telefona ekle</h2>
+    <Part
+      title="Telefona ekle"
+      note={<p>Uygulama çevrimdışı da açılır; yaptığın tekrarlar bağlantı gelince gönderilir.</p>}
+    >
       <ul className="plain">
         <li>
-          <strong>iPhone (Safari):</strong> Paylaş düğmesi → “Ana Ekrana Ekle”.
+          <strong>iPhone (Safari):</strong> Paylaş düğmesine bas, “Ana Ekrana Ekle”yi seç.
         </li>
         <li>
-          <strong>Android (Chrome):</strong> ⋮ menüsü → “Uygulamayı yükle” ya da “Ana ekrana ekle”.
+          <strong>Android (Chrome):</strong> ⋮ menüsünü aç, “Uygulamayı yükle” ya da “Ana ekrana ekle”yi seç.
         </li>
       </ul>
-      <p className="muted small">Uygulama çevrimdışı da açılır; yaptığın tekrarlar bağlantı gelince gönderilir.</p>
-    </section>
+    </Part>
   );
 }
 
 function AboutPanel() {
   return (
-    <section className="panel stack">
-      <h2>Hakkında</h2>
-      <p className="sub">
+    <Part
+      title="Hakkında"
+    >
+      <p>
         Merak, “Genel Kültürü Artırmak: Bilimsel Bulgular” belgesindeki bulgulara dayanır: hatırlama pratiği, aralıklı tekrar
         (FSRS), ön test, aşırı düzeltme, merak, karma çalışma ve okuma günlüğü. Kartların ve kayıtların özel GitHub deponda
         düz dosyalar olarak durur. Görseller Wikimedia Commons’tan, kıyı çizgileri Natural Earth’ten gelir.
       </p>
-    </section>
+    </Part>
   );
 }

@@ -17,7 +17,7 @@ export function SyncBadge() {
   if (local && status.state === 'hazir') text = 'Yerel veri';
   const info = status.message ?? (status.lastSync ? `Son senkron: ${new Date(status.lastSync).toLocaleTimeString('tr-TR')}` : '');
   const action = status.state === 'hata' ? 'Ayarlar’a gitmek için tıkla' : 'Şimdi senkronize etmek için tıkla';
-  const title = info ? `${info} · ${action}` : action;
+  const title = info ? `${info}. ${action}` : action;
   return (
     <button
       type="button"

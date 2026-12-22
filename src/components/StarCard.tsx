@@ -4,17 +4,23 @@ import { whenText } from '../lib/atlas';
 import { DOMAIN_LABELS } from '../lib/schema';
 import type { CardState } from '../lib/state';
 import { IconX } from './Icons';
+import { AxisStar, RecallAxis } from './Plots';
 
 /** Seçilen yıldızın künyesi. Yanmamış yıldızda cevap ele verilmez. */
 export function StarCard({
   state,
   recall,
+  target,
+  due,
   now,
   big = false,
   onClose,
 }: {
   state: CardState;
   recall: number;
+  /** Tekrar çizgisi: ayarlardaki hedef hatırlama oranı */
+  target: number;
+  due: boolean;
   now: Date;
   /** Zaman yolculuğu: görsel öne çıkar, soru yerine bilginin kendisi anlatılır */
   big?: boolean;
@@ -29,8 +35,8 @@ export function StarCard({
       <div className="star-body">
         <p className="star-domain">
           <span className="dot" /> {DOMAIN_LABELS[card.domain]}
-          {!isNew && card.when && ` · ${whenText(card.when)}`}
-          {!isNew && card.where && ` · ${card.where.name}`}
+          {!isNew && card.when && `, ${whenText(card.when)}`}
+          {!isNew && card.where && `, ${card.where.name}`}
         </p>
         <h2>{isNew ? 'Bu yıldız henüz doğmadı' : (card.label ?? card.question)}</h2>
         <p>{big ? card.why : card.question}</p>
@@ -52,9 +58,9 @@ export function StarCard({
         )}
         {!isNew && !big && (
           <p className="star-recall">
-            <span className="meter" aria-hidden>
-              <span style={{ width: `${recall * 100}%` }} />
-            </span>
+            <RecallAxis target={target}>
+              <AxisStar id={card.id} domain={card.domain} recall={recall} due={due} target={target} />
+            </RecallAxis>
             {pct(recall)} hatırlama olasılığı
             {state.fsrs.due > now && `, ${dueLabel(state.fsrs.due, now)} sorulacak`}
           </p>

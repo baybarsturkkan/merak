@@ -23,6 +23,7 @@ import { preloadImages } from '../components/CardImage';
 import { Globe, type GlobeMark } from '../components/Globe';
 import { useReducedMotion } from '../components/media';
 import { IconX } from '../components/Icons';
+import { Page } from '../components/Page';
 
 interface Info {
   id: Game;
@@ -122,11 +123,7 @@ function Menu({ data, best, onStart }: { data: Derived; best: (g: Game) => numbe
   }, [data]);
 
   return (
-    <div className="page wide">
-      <header className="home-head">
-        <h1>Oyunlar</h1>
-        <p>Kartlarınla oynanır, önce öğrendiklerinle. Puanın tekrar zamanlarını değiştirmez.</p>
-      </header>
+    <Page title="Oyunlar" lead={<p>Kartlarınla oynanır, önce öğrendiklerinle. Puanın tekrar zamanlarını değiştirmez.</p>}>
       <div className="games">
         {GAMES.map((g) => {
           const enough = g.ready(data) >= g.min;
@@ -160,7 +157,7 @@ function Menu({ data, best, onStart }: { data: Derived; best: (g: Game) => numbe
           );
         })}
       </div>
-    </div>
+    </Page>
   );
 }
 

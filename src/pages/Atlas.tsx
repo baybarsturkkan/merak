@@ -5,7 +5,7 @@ import { num } from '../app/format';
 import { eraT, eraWindow, eraYear, gapYears, midYear, whenText, yearText } from '../lib/atlas';
 import { DOMAIN_LABELS } from '../lib/schema';
 import type { CardState, Derived } from '../lib/state';
-import { recallNow } from '../lib/srs';
+import { isDue, recallNow } from '../lib/srs';
 import { Globe, type GlobePoint } from '../components/Globe';
 import { StarCard } from '../components/StarCard';
 import { useReducedMotion } from '../components/media';
@@ -117,6 +117,8 @@ function AtlasView({ data }: { data: Derived }) {
               key={star.card.id}
               state={star}
               recall={recallNow(star, data.scheduler, now)}
+              target={data.settings.retention}
+              due={isDue(star, now)}
               now={now}
               big={playing}
               onClose={() => {

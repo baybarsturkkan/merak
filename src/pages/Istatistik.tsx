@@ -1,20 +1,22 @@
+import type { ReactNode } from 'react';
 import { useApp } from '../app/context';
 import { num, pct } from '../app/format';
 import { DOMAIN_LABELS } from '../lib/schema';
 import {
   activeDays,
+  answerTrail,
   calibration,
   confidentErrors,
+  dayStars,
   domainBreakdown,
-  forecast,
   modelCheck,
-  readingsPerWeek,
-  reviewsPerDay,
   streak,
   trueRetention,
 } from '../lib/stats';
-import { addDays, shortDate } from '../lib/dates';
-import { ColumnChart, HBars } from '../components/Charts';
+import { isDue, recallNow } from '../lib/srs';
+import { addDays } from '../lib/dates';
+import { AnswerDots, AxisStar, DayStars, RecallAxis } from '../components/Plots';
+import { Page, Part } from '../components/Page';
 
 const CONF_LABEL = { 1: 'Tahmin', 2: 'Sanırım', 3: 'Eminim' } as const;
 
@@ -22,105 +24,165 @@ export function Istatistik() {
   const { data, now } = useApp();
   if (!data) return null;
 
-  const r30 = trueRetention(data.reviews, addDays(now, -30));
-  const r7 = trueRetention(data.reviews, addDays(now, -7));
+  const target = data.settings.retention;
+  const month = trueRetention(data.reviews, addDays(now, -30));
+  const ever = trueRetention(data.reviews, new Date(0));
   const cal = calibration(data.reviews);
   const domains = domainBreakdown(data, now);
-  const fc = forecast(data.states, now);
-  const perDay = reviewsPerDay(data.reviews, now);
-  const weeks = readingsPerWeek(data.readings, now);
   const errors = confidentErrors(data.reviews, 12);
   const mature = domains.reduce((a, d) => a + d.olgun, 0);
-  const total = data.states.length;
+  const learned = data.states.filter((s) => !s.isNew && !s.suspended);
   const sure = cal[2];
   const days = streak(data.reviews, now);
+  const active = activeDays(data.reviews, now);
   const model = modelCheck(data.states, data.scheduler);
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <h1>İstatistik</h1>
-        <p>“Biliyorum” hissi güvenilmez. Burada hissin değil, gerçek sonucun var.</p>
-      </div>
+    <Page
+      title="İstatistik"
+      lead={
+        <>
+          <p className="lead">
+            {month.n > 0
+              ? `Son 30 günde ${num(month.n)} kez soruldu, ${num(month.success)} kez hatırladın.`
+              : ever.n > 0
+                ? `Son 30 günde tekrar yapmadın. Ondan önce ${num(ever.n)} soruda ${num(ever.success)} kez hatırlamıştın.`
+                : 'Henüz sonuç yok. Bir kartı başka bir gün yeniden gördüğünde burası dolmaya başlar.'}
+          </p>
+          {ever.n > 0 && (
+            <p>
+              Oranın {pct(month.n > 0 ? month.rate : ever.rate)}, hedefin {pct(target)}.{' '}
+              {days > 1
+                ? `${num(days)} gündür çalışıyorsun; tek boş gün seriyi bozmaz.`
+                : active > 0
+                  ? `Son 30 günde ${num(active)} gün çalıştın.`
+                  : ''}{' '}
+              {mature > 0
+                ? `${num(learned.length)} yıldızından ${num(mature)} tanesi en az üç hafta dayanacak kadar sağlam.`
+                : 'Henüz üç hafta dayanacak kadar sağlam bir yıldızın yok.'}
+            </p>
+          )}
+        </>
+      }
+    >
+      <Part
+        title="Geçen ve gelecek iki hafta"
+        note={
+          <p>
+            Her nokta bir kart, rengi alanı. Solda çalıştıkların: boş nokta, o gün ilk soruşta bilemediğin. Sağda tekrar vakti
+            gelecekler; gecikenler bugünde birikir.
+          </p>
+        }
+      >
+        <DayStars days={dayStars(data, now)} />
+      </Part>
 
-      <div className="grid-4">
-        <div className="tile">
-          <span className="label">Gerçek hatırlama</span>
-          <span className="value">{pct(r30.rate)}</span>
-          <span className="note">
-            30 gün · {num(r30.n)} deneme · hedef {pct(data.settings.retention)}
-          </span>
-        </div>
-        <div className="tile">
-          <span className="label">Son 7 gün</span>
-          <span className="value">{pct(r7.rate)}</span>
-          <span className="note">{num(r7.n)} deneme</span>
-        </div>
-        <div className="tile">
-          <span className="label">{days > 1 ? 'Seri' : 'Çalışılan gün'}</span>
-          <span className="value">{days > 1 ? days : activeDays(data.reviews, now)}</span>
-          <span className="note">{days > 1 ? 'gün · tek boş gün bozmaz' : 'son 30 günde'}</span>
-        </div>
-        <div className="tile">
-          <span className="label">Olgun kart</span>
-          <span className="value">{num(mature)}</span>
-          <span className="note">/ {num(total)} · en az 21 gün dayanır</span>
-        </div>
-      </div>
-
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Ne kadar emin olduğun, ne kadar bildiğin</h2>
-            <p>Cevaptan önce verdiğin güvene göre gerçekte doğru çıkma oranın</p>
+      <Part
+        title="Alanlara göre"
+        note={
+          <p>
+            Solda karadelik, yani unutmak; sağda güvenli yörünge. Kesikli çizgi {pct(target)} hedefin: solunda kalanın tekrar
+            vakti gelmiş. Yanında son 30 günde kaç sorudan kaçını hatırladığın ve o alanı ne kadar merak ettiğin yazar.
+          </p>
+        }
+      >
+        <div className="domain-table" role="table" aria-label="Alanlara göre hatırlama">
+          <div className="domain-row head" role="row">
+            <span role="columnheader">Alan</span>
+            <span role="columnheader">Şu an hatırlama olasılığı</span>
+            <span role="columnheader">Son 30 gün</span>
+            <span role="columnheader">Merakın</span>
           </div>
+          {domains.map((d) => {
+            const stars = learned.filter((s) => s.card.domain === d.domain);
+            return (
+              <div key={d.domain} className="domain-row" role="row">
+                <span role="rowheader">
+                  {DOMAIN_LABELS[d.domain]}
+                  <small>
+                    {num(d.total)} karttan {num(stars.length)}
+                  </small>
+                </span>
+                <span role="cell">
+                  <RecallAxis target={target}>
+                    {stars.map((s) => (
+                      <AxisStar
+                        key={s.card.id}
+                        id={s.card.id}
+                        domain={d.domain}
+                        recall={recallNow(s, data.scheduler, now)}
+                        due={isDue(s, now)}
+                        target={target}
+                      />
+                    ))}
+                  </RecallAxis>
+                  <span className="sr-only">
+                    {stars.length} öğrenilmiş kart, {stars.filter((s) => isDue(s, now)).length} tanesinin vakti gelmiş
+                  </span>
+                </span>
+                <span role="cell" data-label="Son 30 gün">
+                  {d.recall30.n ? `${num(d.recall30.success)} / ${num(d.recall30.n)}` : <Blank />}
+                </span>
+                <span role="cell" data-label="Merakın">
+                  {d.curiosity === undefined ? <Blank /> : `${d.curiosity.toFixed(1).replace('.', ',')} / 3`}
+                </span>
+              </div>
+            );
+          })}
         </div>
+      </Part>
+
+      <Part
+        title="Eminken ne kadar haklısın?"
+        note={
+          <p>
+            “Biliyorum” hissi yanıltır. Cevaptan önce söylediğin güven burada sonuçla karşılaşır: dolu nokta hatırladığın, boş
+            nokta hatırlamadığın soru.
+          </p>
+        }
+      >
         {cal.every((c) => c.n === 0) ? (
           <p className="muted">Tekrar kartlarında güvenini seçtikçe burası dolacak.</p>
         ) : (
           <>
-            <ColumnChart
-              label="Güven düzeyine göre doğruluk"
-              height={170}
-              max={1}
-              format={(v) => pct(v)}
-              tableHead={['Güven', 'Doğru']}
-              data={cal.map((c) => ({
-                label: CONF_LABEL[c.confidence],
-                value: c.rate ?? 0,
-                showValue: c.n > 0,
-                dim: c.n === 0,
-                tooltip: c.n ? `${CONF_LABEL[c.confidence]}: ${pct(c.rate)} doğru (${c.success}/${c.n})` : 'veri yok',
-              }))}
-            />
-            {sure.n > 0 && (
-              <p className="sub" style={{ marginTop: 10 }}>
-                “Eminim” dediğinde {pct(sure.rate)} doğru çıkıyorsun
-                {sure.rate !== null && sure.rate < 0.9
-                  ? '. Emin olup yanıldıkların aşağıda; ertesi gün yeniden soruluyorlar.'
-                  : '.'}
+            <dl className="trust">
+              {[...cal].reverse().map((c) => (
+                <div key={c.confidence}>
+                  <dt>{CONF_LABEL[c.confidence]}</dt>
+                  <dd>
+                    <AnswerDots answers={answerTrail(data.reviews, c.confidence)} />
+                    <span>{c.n ? `${num(c.n)} soruda ${num(c.success)}, ${pct(c.rate)}` : 'henüz seçmedin'}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {sure.n >= 10 && sure.rate !== null && sure.rate < 0.9 && (
+              <p>
+                “Eminim” dediğin her on sorunun yaklaşık {Math.max(1, Math.round((1 - sure.rate) * 10))} tanesinde yanılıyorsun. O
+                kartlar ertesi gün yeniden sorulur.
               </p>
             )}
           </>
         )}
-      </section>
+      </Part>
 
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Hesap seni tutuyor mu?</h2>
-            <p>Süreler bir tahmine dayanır. Tahmin ettiği hatırlama ile gerçekte olan yakınsa süreler sana uygundur.</p>
-          </div>
-        </div>
+      <Part
+        title="Hesap seni tutuyor mu?"
+        note={<p>Tekrar süreleri bir tahmine dayanır. Beklenen ile gerçekte olan yakınsa süreler sana uygundur.</p>}
+      >
         {model ? (
           <>
-            <HBars
-              rows={[
-                { key: 'beklenen', label: 'Beklenen', value: model.expected, valueText: pct(model.expected) },
-                { key: 'gercek', label: 'Gerçekte', value: model.actual, valueText: pct(model.actual) },
-              ]}
-            />
-            <p className="sub" style={{ marginTop: 12 }}>
+            <div className="model" role="img" aria-label={`Beklenen hatırlama ${pct(model.expected)}, gerçekte ${pct(model.actual)}`}>
+              <RecallAxis>
+                <Mark x={model.expected} className="expected">
+                  Beklenen {pct(model.expected)}
+                </Mark>
+                <Mark x={model.actual} className="actual">
+                  Gerçekte {pct(model.actual)}
+                </Mark>
+              </RecallAxis>
+            </div>
+            <p>
               {model.n < 50
                 ? `Şimdilik ${num(model.n)} deneme var; güvenilir bir karşılaştırma için en az 50 gerekir.`
                 : model.actual > model.expected + 0.05
@@ -133,143 +195,46 @@ export function Istatistik() {
         ) : (
           <p className="muted">Bir kartı başka bir gün yeniden gördüğünde burası dolmaya başlayacak.</p>
         )}
-      </section>
+      </Part>
 
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Alanlara göre hatırlama</h2>
-            <p>Son 30 gün · dikey çizgi hedef {pct(data.settings.retention)}</p>
-          </div>
-        </div>
-        {domains.every((d) => d.recall30.n === 0) ? (
-          <p className="muted">Tekrar yaptıkça her alandaki gerçek hatırlama oranın burada görünecek.</p>
-        ) : (
-        <HBars
-          target={data.settings.retention}
-          rows={domains.map((d) => ({
-            key: d.domain,
-            label: DOMAIN_LABELS[d.domain],
-            value: d.recall30.rate,
-            valueText: d.recall30.n ? pct(d.recall30.rate) : '—',
-            title: `${DOMAIN_LABELS[d.domain]}: ${d.recall30.n} deneme · ${d.total} kart (${d.yeni} yeni, ${d.olgun} olgun)${
-              d.curiosity ? ` · merak ${d.curiosity.toFixed(1).replace('.', ',')}/3` : ''
-            }`,
-          }))}
-        />
-        )}
-      </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Merak haritası</h2>
-            <p>Yeni kartlarda verdiğin merak puanlarının ortalaması. Yeni kartlar bu sıraya göre ağırlıklı seçilir.</p>
-          </div>
-        </div>
-        {domains.every((d) => d.curiosity === undefined) ? (
-          <p className="muted">Yeni kartlarda merak puanı verdikçe burası dolacak.</p>
-        ) : (
-          <HBars
-            emptyText="henüz yok"
-            tone="spark"
-            rows={[...domains]
-              .sort((a, b) => (b.curiosity ?? 0) - (a.curiosity ?? 0))
-              .map((d) => ({
-                key: d.domain,
-                label: DOMAIN_LABELS[d.domain],
-                value: d.curiosity === undefined ? null : (d.curiosity - 1) / 2,
-                valueText: d.curiosity === undefined ? '—' : `${d.curiosity.toFixed(1).replace('.', ',')}/3`,
-              }))}
-          />
-        )}
-      </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Önümüzdeki 14 gün</h2>
-            <p>Günlere göre vadesi gelecek tekrar sayısı</p>
-          </div>
-        </div>
-        <ColumnChart
-          label="Önümüzdeki 14 günün tekrar sayısı"
-          tableHead={['Gün', 'Kart']}
-          data={fc.map((d, i) => ({
-            label: i === 0 ? 'Bugün' : i === 1 ? 'Yarın' : shortDate(d.date),
-            value: d.count,
-            showValue: false,
-            tooltip: `${i === 0 ? 'Bugün (gecikmişler dahil)' : shortDate(d.date)}: ${d.count} kart`,
-          }))}
-        />
-      </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Son 14 gün</h2>
-            <p>Günlük tekrar sayısı</p>
-          </div>
-        </div>
-        <ColumnChart
-          label="Son 14 günün tekrar sayısı"
-          tableHead={['Gün', 'Tekrar']}
-          data={perDay.map((d, i) => ({
-            label: i === perDay.length - 1 ? 'Bugün' : shortDate(d.date),
-            value: d.count,
-            showValue: i === perDay.length - 1 && d.count > 0,
-            tooltip: `${shortDate(d.date)}: ${d.count} tekrar`,
-          }))}
-        />
-      </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Haftalık okuma</h2>
-            <p>Son 8 hafta · hedef haftada {data.settings.weeklyReadingGoal}</p>
-          </div>
-        </div>
-        <ColumnChart
-          label="Son 8 haftanın okuma sayısı"
-          tableHead={['Hafta', 'Okuma']}
-          data={weeks.map((w, i) => ({
-            label: i === weeks.length - 1 ? 'Bu hafta' : shortDate(w.start),
-            value: w.count,
-            showValue: w.count > 0,
-            tooltip: `${shortDate(w.start)} haftası: ${w.count} okuma`,
-          }))}
-        />
-      </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Emin olup yanıldıkların</h2>
-            <p>“Eminim” deyip bilemediğin kartlar. Doğrusu pekişmezse eski yanlış geri gelir; ertesi gün yoklanırlar.</p>
-          </div>
-        </div>
-        {errors.length === 0 ? (
-          <p className="muted">Henüz yok.</p>
-        ) : (
-          <div className="list">
+      {errors.length > 0 && (
+        <Part
+          title="Emin olup yanıldıkların"
+          note={<p>Doğrusu pekişmezse eski yanlış geri gelir; bu yüzden ertesi gün yoklanırlar.</p>}
+        >
+          <ul className="mistakes">
             {errors.map((e) => {
               const c = data.byId.get(e.cardId)?.card;
               if (!c) return null;
               return (
-                <div key={e.id} className="list-item">
-                  <div className="item-title">{c.question}</div>
-                  <div className="small" style={{ marginTop: 4 }}>
-                    <span className="muted">Doğrusu: </span>
+                <li key={e.id} className={`d-${c.domain}`}>
+                  <p>{c.question}</p>
+                  <p>
                     <strong>{c.answer}</strong>
-                    {e.typed && <span className="muted"> · senin cevabın: {e.typed}</span>}
-                  </div>
-                </div>
+                    {e.typed && <span className="muted">Sen “{e.typed}” demiştin.</span>}
+                  </p>
+                </li>
               );
             })}
-          </div>
-        )}
-      </section>
-    </div>
+          </ul>
+        </Part>
+      )}
+    </Page>
+  );
+}
+
+function Blank() {
+  return (
+    <span className="muted" aria-label="veri yok">
+      –
+    </span>
+  );
+}
+
+function Mark({ x, className, children }: { x: number; className: string; children: ReactNode }) {
+  return (
+    <span className={`mark ${className}${x > 0.6 ? ' left' : ''}`} style={{ '--x': x } as React.CSSProperties}>
+      <span>{children}</span>
+    </span>
   );
 }
