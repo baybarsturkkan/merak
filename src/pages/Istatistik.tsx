@@ -9,7 +9,9 @@ import {
   confidentErrors,
   dayStars,
   domainBreakdown,
+  MODEL_MIN,
   modelCheck,
+  modelVerdict,
   streak,
   trueRetention,
 } from '../lib/stats';
@@ -136,8 +138,8 @@ export function Istatistik() {
         title="Eminken ne kadar haklısın?"
         note={
           <p>
-            “Biliyorum” hissi yanıltır. Cevaptan önce söylediğin güven burada sonuçla karşılaşır: dolu nokta hatırladığın, boş
-            nokta hatırlamadığın soru.
+            Okurken gelen “biliyorum” hissi çok yanıltır; cevabı aradıktan sonraki güven daha iyi bir ölçüdür, ama kusursuz
+            değil. Burada o güven sonuçla karşılaşır: dolu nokta hatırladığın, boş nokta hatırlamadığın soru.
           </p>
         }
       >
@@ -158,8 +160,8 @@ export function Istatistik() {
             </dl>
             {sure.n >= 10 && sure.rate !== null && sure.rate < 0.9 && (
               <p>
-                “Eminim” dediğin her on sorunun yaklaşık {Math.max(1, Math.round((1 - sure.rate) * 10))} tanesinde yanılıyorsun. O
-                kartlar ertesi gün yeniden sorulur.
+                “Eminim” dediğin {num(sure.n)} sorunun {num(sure.n - sure.success)} tanesinde yanıldın. O kartlar ertesi gün yeniden
+                sorulur.
               </p>
             )}
           </>
@@ -183,13 +185,14 @@ export function Istatistik() {
               </RecallAxis>
             </div>
             <p>
-              {model.n < 50
-                ? `Şimdilik ${num(model.n)} deneme var; güvenilir bir karşılaştırma için en az 50 gerekir.`
-                : model.actual > model.expected + 0.05
-                  ? 'Beklenenden iyi hatırlıyorsun. Tekrarlar sık gelirse Ayarlar’da hedef oranı düşürebilirsin.'
-                  : model.actual < model.expected - 0.05
-                    ? 'Beklenenden çok unutuyorsun. Ayarlar’da hedef oranı bir basamak yükseltmek araları kısaltır.'
-                    : 'Tahmin gerçeğe yakın; süreler hafızana uyuyor.'}
+              {
+                {
+                  az: `Şimdilik ${num(model.n)} deneme var; bir karşılaştırma için en az ${MODEL_MIN} gerekir.`,
+                  iyi: 'Beklenenden iyi hatırlıyorsun. Tekrarlar sık gelirse Ayarlar’da hedef oranı düşürebilirsin.',
+                  kotu: 'Beklenenden çok unutuyorsun. Ayarlar’da hedef oranı bir basamak yükseltmek araları kısaltır.',
+                  uygun: `${num(model.n)} denemede süreleri değiştirmeyi gerektirecek bir fark çıkmadı.`,
+                }[modelVerdict(model)]
+              }
             </p>
           </>
         ) : (

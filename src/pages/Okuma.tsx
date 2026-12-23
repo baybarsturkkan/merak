@@ -72,8 +72,8 @@ export function Okuma() {
       title="Okuma günlüğü"
       lead={
         <p>
-          Genel bilgiyi en iyi öngören şeylerden biri ne kadar okuduğun; zekâ ve okuma becerisi hesaba katılsa bile. Yazdığın her
-          okumadan iki üç yeni yıldız çıkar.
+          Çok okuyanlar, zekâ ve okuma becerisi hesaba katıldığında bile daha çok şey biliyor. Yazdığın her okumadan iki üç
+          yeni yıldız çıkar.
         </p>
       }
     >

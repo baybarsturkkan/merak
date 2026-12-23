@@ -288,7 +288,7 @@ const LOAD: Record<number, string> = {
   0.88: 'yaklaşık %10 daha az tekrar',
   0.9: 'önerilen',
   0.92: 'yaklaşık %15 daha çok tekrar',
-  0.95: 'yaklaşık %55 daha çok tekrar',
+  0.95: 'yaklaşık %60 daha çok tekrar',
 };
 
 function StudySettings() {
@@ -437,8 +437,8 @@ function AboutPanel() {
       title="Hakkında"
     >
       <p>
-        Merak, “Genel Kültürü Artırmak: Bilimsel Bulgular” belgesindeki bulgulara dayanır: hatırlama pratiği, aralıklı tekrar
-        (FSRS), ön test, aşırı düzeltme, merak, karma çalışma ve okuma günlüğü. Kartların ve kayıtların özel GitHub deponda
+        Merak, öğrenme araştırmalarına dayanır. <a href="#/dayanak">Bilimsel dayanak</a> sayfası her kuralın kaynağını,
+        kanıtının gücünü ve sınırını yazar. Kartların ve kayıtların özel GitHub deponda
         düz dosyalar olarak durur. Görseller Wikimedia Commons’tan, kıyı çizgileri Natural Earth’ten gelir.
       </p>
     </Part>

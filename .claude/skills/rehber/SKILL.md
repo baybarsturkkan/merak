@@ -22,7 +22,7 @@ Rehber, uygulamadaki **Rehber** sekmesinde görünür. Her alanın bir dosyası 
    - Eserin gerçekten var olduğunu ve **Türkçe adını** WebSearch ile doğrula. Çeviri adları çoğu zaman tahmin edilenden farklıdır (ör. *Prisoners of Geography* → *Coğrafya Mahkumları*). Türkçe baskısı bulunamıyorsa `lang: "en"` yaz ve `why` içinde “Türkçe baskısına rastlanmadı” de.
    - Ücretsiz kaynakların bağlantısını çalıştığını görerek ekle: `curl -s -o /dev/null -L -A 'Mozilla/5.0' -w '%{http_code}' <url>`.
    - Ödül, yıl, sayı gibi iddiaları yalnızca doğrulayabildiysen yaz. Tartışmalı kitaplarda (ör. büyük tezli popüler tarih) tartışmalı olduğunu söyle.
-   - Belgedeki bulgu: popüler bilim/tarih yazarlarına ve dergilere aşinalık genel bilgiyi güçlü biçimde öngörür. Tanınmış popüler yazarları, dergileri ve iyi podcast’leri öne çıkar; her alanda Türkçe ve ücretsiz seçenekler de olsun.
+   - Kaynağı doğruluğuna, anlaşılırlığına ve bulunabilirliğine göre seç; ün tek başına gerekçe değildir (yazar ve dergi adlarını tanımak, araştırmalarda ne kadar okunduğunu ölçen bir ölçektir). Alanında güvenilen popüler yazarları, dergileri ve iyi podcast’leri öne çıkar; her alanda Türkçe ve ücretsiz seçenekler de olsun.
 4. Yaz:
    - Yeni kaynak dizinin sonuna eklenir; kimlik `<alan>-k<NN>`, sıradaki kimlikten devam eder. **Kimlikler asla değişmez ve yeniden kullanılmaz** (okuma günlüğü `guideId` ile bağlanır). Kaldırılması gereken bir kaynağı silmek yerine düzelt; ancak gerçekten yanlışsa sil, kimliğini yeniden kullanma.
    - Alanlar: `title` (Türkçe baskı adı), `author`, `original` (çeviriyse), `kind` (kitap, makale, podcast, belgesel, video, kurs, dergi, site), `level` (baslangic, orta, ileri), `lang`, `free`, `url`, `size` (“~300 sayfa”, “15 bölüm”), `why`.

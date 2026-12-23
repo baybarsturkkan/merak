@@ -197,36 +197,39 @@ function Home({ data }: { data: Derived }) {
         <summary>Bu uygulama neden böyle çalışıyor?</summary>
         <ul className="plain">
           <li>
-            <strong>Kendini test etmek</strong> yeniden okumaktan çok daha etkili. Bu yüzden cevap görünmeden önce
-            yazıyor ya da aklından söylüyorsun.
+            <strong>Kendini sınamak</strong> yeniden okumaktan daha kalıcı. Bu yüzden cevap görünmeden önce yazıyor ya da
+            aklından söylüyorsun.
           </li>
           <li>
             <strong>Aralıklı tekrar (FSRS)</strong> kartı, hatırlama olasılığın hedefe inince getirir. Yıldızın karadeliğe
             uzaklığı bu hesabın kendisidir. Bildiğin kartlar silinmez, seyrekleşir.
           </li>
           <li>
-            <strong>En kısa ara bir gündür.</strong> Araya uyku girince aynı emek daha kalıcı olur; aynı gün üst üste
-            tekrar etmek çok az şey katar. Bilemediğin kart o oturumda bir kez daha gelir, sonra ertesi güne kalır.
+            <strong>En kısa ara bir gündür.</strong> Tekrarları günlere yaymak, bir güne yığmaktan daha kalıcı. Bilemediğin
+            kart o oturumda bir kez daha gelir, sonra ertesi güne kalır.
           </li>
           <li>
-            <strong>Önce tahmin etmek</strong>, yanılsan bile, yeni bilgiyi daha iyi hatırlatır.
+            <strong>Önce tahmin etmek</strong>, yanılsan bile, sorulan bilgiyi daha iyi hatırlatır.
           </li>
           <li>
             <strong>Emin olduğun hatalar</strong> iyi düzelir, ama doğrusu pekişmezse eski yanlış geri gelir. Bu yüzden
             güvenini soruyor, o kartları ertesi gün yeniden yokluyoruz.
           </li>
           <li>
-            <strong>Benzer şeyleri yan yana görmek</strong> ayırt etmeyi öğretir; “hangisi?” kartları bunun için. Alanların
-            karışık gelmesi ise yalnızca oturumu canlı tutar.
+            <strong>Benzer seçenekleri elemek</strong> yanlışların neden yanlış olduğunu da hatırlatır; “hangisi?” kartları
+            bunun için. Alanların karışık gelmesi ise yalnızca çeşitlilik katar.
           </li>
           <li>
-            <strong>Merak</strong> hafızayı güçlendirir. Merak ettiğin alanlardan daha çok yeni kart gelir, ama genişlik
-            için diğer alanlar da karışır.
+            <strong>Merak ettiğin sorunun cevabı</strong> daha iyi akılda kalır. Merak ettiğin alanlardan daha çok yeni kart
+            gelir, ama genişlik için diğer alanlar da karışır.
           </li>
           <li>
             <strong>Yeni kartların zorluğu</strong> sana göre ayarlanır: zaten bildiklerin azalır, şaşırtanlar çoğalır.
           </li>
         </ul>
+        <p>
+          <a href="#/dayanak">Her kuralın kaynağı, kanıtının gücü ve sınırı</a>
+        </p>
       </details>
     </div>
   );

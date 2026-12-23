@@ -1,6 +1,6 @@
 # Merak
 
-Bilimsel bulgulara dayalı genel kültür uygulaması. Dayanak: “Genel Kültürü Artırmak: Bilimsel Bulgular” belgesi (hatırlama pratiği, aralıklı tekrar/FSRS, ön test, aşırı düzeltme, merak, karma çalışma, okuma günlüğü).
+Bilimsel bulgulara dayalı genel kültür uygulaması. Dayanak: “Genel Kültürü Artırmak: Bilimsel Bulgular” belgesi (hatırlama pratiği, aralıklı tekrar/FSRS, ön test, aşırı düzeltme, merak, karma çalışma, okuma günlüğü). Belgedeki bulgular Aralık 2026’da özgün makalelerle karşılaştırıldı; belge ile `src/lib/evidence.ts` çelişirse **`evidence.ts` geçerlidir** (kural, bulgu, sınır, DOI; “Bilimsel dayanak” sayfası `#/dayanak` bundan kurulur).
 
 ## Yapı
 
@@ -52,13 +52,14 @@ Claude Code komutları (`.claude/skills/`): `/kart-ekle`, `/okuma`, `/hangisi`, 
 
 Hepsi `src/lib/srs.ts` içinde; olaylar yeniden oynatıldığı için bir kural değişince geçmiş de yeni kurala göre hesaplanır.
 
-- **Süreler gün cinsindendir, en kısası 1 gün.** Dakikalık basamak yok: aynı gün içinde fazladan tekrar az kazandırır, araya giren uyku çok. Çalışma günü 04.00’te başlar (`studyDay`).
+- **Süreler gün cinsindendir, en kısası 1 gün.** Dakikalık basamak yok: tekrarı günlere yaymak bir güne yığmaktan kalıcıdır. Çalışma günü 04.00’te başlar (`studyDay`).
 - **Bilinemeyen kart** o oturumda 8 kart sonra yine sorulur, bir kez bilinene kadar; o gün bilinmezse vadesi gelmiş kalır. İstatistikte bir günün yalnızca ilk denemesi sayılır.
 - **Not düğmelerindeki süre, kartın gerçekten geleceği gündür**: düğme `preview`, kayıt `step` kullanır; ikisi aynı hesabı yapmalı (dağıtma payı kart kimliğinden gelir, rastgele değildir).
 - “Eminim” deyip yanılınan kart, süre ne çıkarsa çıksın ertesi gün yoklanır.
 - Oturum en çok 30 kart (`TOUR`), en çok unutulmuş olan önce; birikme bitmeden yeni kart verilmez.
 - FSRS katsayıları varsayılandır; kişiye uydurmak için yüzlerce tekrar gerekir. İstatistik’teki “Hesap seni tutuyor mu?” bölümü beklenen ile gerçek hatırlamayı karşılaştırır.
-- Süre, hedef ya da sıra ile ilgili bir kuralı değiştirmeden önce dayanağını bul ve benzetimle dene.
+- “Hesap seni tutuyor mu?” yalnızca rastlantıyla açıklanamayan farkta uyarır (`modelVerdict`); sabit yüzde eşiği koyma.
+- Süre, hedef ya da sıra ile ilgili bir kuralı değiştirmeden önce dayanağını bul ve benzetimle dene. Yeni kuralı, kaynağını ve sınırını `src/lib/evidence.ts`’e yaz; DOI’yi kaydından doğrula, ekranda bulgudan güçlü cümle kurma.
 
 ## Kart şeması
 
@@ -106,16 +107,16 @@ Hepsi `src/lib/srs.ts` içinde; olaylar yeniden oynatıldığı için bir kural 
 ## Kart yazım kuralları (belgedeki bulgulardan)
 
 1. **Hatırlanabilir tek bilgi.** Soru tek bir şeyi sorar; cevap birkaç kelimedir (60 karakteri aşmasın). Liste sorma (“7 harikayı say”). Yaygın yazım farkları ve eş anlamlar için `accept` ekle.
-2. **Bağlam şart** (metin pasajlarında test etkisi daha büyük): `context` 1–3 cümle; durumu kurar ama cevabı söylemez. Tek kelimelik, bağlamsız ezber kartı yazma.
-3. **“Neden?” şart** (ayrıntılandırıcı sorgulama, kendine açıklama): `why` bilginin neden doğru ya da önemli olduğunu ve başka bir bilgiye bağlantısını anlatır. Cevabı yalnızca tekrarlamaz.
+2. **Bağlam şart** (soru tek başına da anlaşılsın diye; tasarım seçimi): `context` 1–3 cümle; durumu kurar ama cevabı söylemez. Tek kelimelik, bağlamsız ezber kartı yazma.
+3. **“Neden?” şart** (cevabın yanında açıklama görmek, bilgiyi başka soruda kullanmayı kolaylaştırır): `why` bilginin neden doğru ya da önemli olduğunu ve başka bir bilgiye bağlantısını anlatır. Cevabı yalnızca tekrarlamaz.
 4. **Merak uyandır.** Şaşırtıcı, bağlantı kuran, “bunu bilmiyordum” dedirten bilgileri seç. `npm run ozet`’teki merak tablosunda yüksek alanlara öncelik ver, ama genişlik için diğer alanları da ihmal etme.
-5. **Karıştırılanlar için “hangisi?”** (karma çalışma benzer kategorilerde işe yarar): benzer sanat akımları, yakın dönemler, benzer kavramlar. Mümkünse 3–4 seçenek yaz; iki seçenekte şansa tutturmak kolaydır. Doğru seçeneğin yeri karttan karta değişsin.
+5. **Karıştırılanlar için “hangisi?”** (seçenekler inandırıcıysa yanlışların nedeni de hatırlanır): benzer sanat akımları, yakın dönemler, benzer kavramlar. Bariz yanlış seçenek yazma. Mümkünse 3–4 seçenek yaz; iki seçenekte şansa tutturmak kolaydır. Doğru seçeneğin yeri karttan karta değişsin.
    - **“Neden?” soruları da yaz**: her 6–8 karttan biri nedeni sorsun; cevap yine 60 karakteri aşmasın ve `accept`’te birkaç doğal söyleyiş bulunsun.
 6. **Doğruluk.** Yalnızca iyi bilinen, doğrulanabilir bilgiler. Emin değilsen WebSearch ile doğrula ya da yazma. Sayılarda “yaklaşık” kullan. Tartışmalı konularda tartışmalı olduğunu söyle ya da kartı yazma.
 7. **Okumadan kart:** her okumadan 2–3 kart; `source.readingId` okuma kimliğini, `source.ref` “Yazar, Eser”i taşır.
 8. Türkçe, doğal ve sade dil; tipografik tırnak “ ” kullan (JSON içinde " kaçırmak zorunda kalma).
 9. Kullanıcının bildiği kartlar silinmez. Hatalı kart, kimliği korunarak yerinde düzeltilir.
-10. **Görsel, bilgi katıyorsa** (ikili kodlama): eser, yapı, portre, yer, belge, nesne ya da bilimsel görüntü. Soyut kavramlara süs görseli koyma.
+10. **Görsel, bilgi katıyorsa** (konuyla ilgisiz ilgi çekici görsel öğrenmeyi azaltabilir): eser, yapı, portre, yer, belge, nesne ya da bilimsel görüntü. Soyut kavramlara süs görseli koyma.
     - Yalnızca Wikimedia Commons ve `npm run gorsel` ile; lisansı ve yazarı elle yazma. Telifi süren eserler (ör. Guernica, Dalí) Commons’ta yoksa görsel ekleme.
     - Net, büyük, konunun kendisini gösteren görsel seç (pul, kopya ya da küçük ayrıntı değil).
     - Tanıma kartı (`show: "soru"`): soru görsele değinir (“Bu tablonun ressamı kimdir?”); `alt` ve `context` cevabı söylemez. Görsel yüklenemezse `alt` gösterilir, o yüzden `alt` tek başına da ipucu olsun.

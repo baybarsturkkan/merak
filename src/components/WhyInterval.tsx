@@ -54,7 +54,10 @@ export function WhyInterval({
         )}
         Her süre, hatırlama olasılığının yeniden {pct(target)} düzeyine ineceği gündür. Kolay geldiyse iz güçlüdür, eğri
         yavaş iner.
-        {elapsed > 0 && recall < 0.5 && ' Hatırlaman beklenmedik olduğu için ilk ara kısa tutulur: önce şans mı, kalıcı mı, ona bakılır.'}
+        {elapsed > 0 &&
+          recall < target &&
+          previews[3].days < elapsed &&
+          ' Geç kalmış bir kartı hatırlamak süreyi uzatır, ama tek bir başarı eski tahmini tümden silmez; yeni süre bu yüzden aradan geçen zamandan kısa.'}
       </p>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Üç cevabın unutma eğrileri">
         {[1, target].map((r) => (
@@ -86,8 +89,9 @@ export function WhyInterval({
         ))}
       </ul>
       <p className="muted small">
-        Hesap FSRS-6 ile yapılır: gerçek kullanıcıların yüz milyonlarca tekrarıyla sınanmış bir unutma modeli. En kısa ara
-        bir gündür, çünkü araya uyku girince aynı emek daha kalıcı olur.
+        Hesap FSRS-6 ile yapılır: gerçek kullanıcıların yüz milyonlarca tekrarıyla sınanmış bir unutma modeli. Katsayıları
+        ortalama kullanıcınındır; sana uyup uymadığını İstatistik gösterir. En kısa ara bir gündür, çünkü tekrarları günlere
+        yaymak bir güne yığmaktan daha kalıcıdır.
       </p>
     </details>
   );

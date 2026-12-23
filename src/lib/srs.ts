@@ -48,13 +48,14 @@ export interface Answer {
 /**
  * Bir cevaptan sonra kartın yeni hâli.
  *
- * Hafıza formülleri FSRS-6'nındır. Takvim kuralları:
- * 1. En kısa ara ertesi çalışma günüdür. Dakikalık adımlar yok: aynı gün üst üste tekrar kalıcılığa
- *    az katar, araya uyku girince aynı emek çok daha iyi tutar (Mazza ve ark., 2016).
+ * Hafıza formülleri FSRS-6'nındır. Takvim kuralları (kanıtlar ve sınırları: evidence.ts):
+ * 1. En kısa ara ertesi çalışma günüdür. Dakikalık adımlar yok: tekrarı günlere yaymak bir güne
+ *    yığmaktan iyidir (Cepeda ve ark., 2006), araya giren uyku da yardım eder (Mazza ve ark., 2016).
  * 2. Bilinemeyen kart hemen beklemede kalır; o oturumda bir kez hatırlanınca takvime girer
- *    (Rawson ve ark., 2018: ilk gün üç kez yerine bir kez hatırlamak, sonraki tekrarlardan sonra fark etmez).
+ *    (Vaughn, Dunlosky ve Rawson, 2016: ilk gün daha çok kez bilmenin getirisi, sonraki günlerdeki
+ *    yeniden öğrenmelerden sonra kaybolur).
  * 3. Emin olunup yanılınan kart ertesi gün yoklanır: düzeltme unutulursa eski yanlış geri gelir
- *    (Butler, Fazio ve Marsh, 2011).
+ *    (Butler, Fazio ve Marsh, 2011). Sürenin bir gün olması bizim seçimimizdir.
  */
 export function step(f: FSRS, m: Memory, at: Date, a: Answer, cardId: string): Memory {
   const day = studyDay(at);
@@ -171,10 +172,10 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-/** Merakı yüksek alanlara giden yeni kart oranı; kalanı keşif (genişlik korunur) */
+/** Merakı yüksek alanlara giden yeni kart oranı; kalanı keşif (genişlik korunur). Tasarım seçimi, ölçülmüş bir oran değil */
 export const CURIOSITY_SHARE = 0.7;
 
-/** Yeni kartların bu kadarı zaten bilinsin: kalanı gerçekten yeni bilgi olur */
+/** Yeni kartların bu kadarı zaten bilinsin: kalanı gerçekten yeni bilgi olur. Tasarım seçimi */
 export const TARGET_KNOWN = 0.35;
 
 /** Havuzda hedefe en uygun zorluktaki ilk kartın sırası; arada bir başka düzey de gelir */
@@ -286,7 +287,12 @@ export function tourSize(due: number, fresh: number): { reviews: number; fresh: 
   return { reviews, fresh: Math.min(fresh, TOUR - reviews) };
 }
 
-/** Oturum: unutulmaya en yakın tekrarlar + merak ağırlıklı yeni kartlar, alanlar karışık */
+/**
+ * Oturum: en çok unutulmuş tekrarlar + merak ağırlıklı yeni kartlar, alanlar karışık.
+ * Sıra yalnızca birikme varken önemlidir. 237 kartla, 60 ve 180 gün aradan sonra dört sıra denendi:
+ * az çalışılan günlerde en çok bilgiyi bu sıra korudu, günde 30 kartta fark kalmadı. On binlerce
+ * kartlık destelerde başka sıralar daha verimli olabilir.
+ */
 export function buildSession(states: CardState[], opts: SessionOptions): QueueItem[] {
   const all = states
     .filter((s) => isDue(s, opts.now))
@@ -321,7 +327,7 @@ export function buildSession(states: CardState[], opts: SessionOptions): QueueIt
 
 /**
  * Bilinemeyen kart kaç kart sonra yeniden gelsin? Oturum içindeki ara uzadıkça hatırlamak zorlaşır ve
- * daha çok işe yarar (Pyc ve Rawson, 2009); 8 kart yaklaşık beş dakikadır.
+ * daha çok işe yarar (Pyc ve Rawson, 2009). Sayı bizim seçimimiz: 8 kart yaklaşık beş dakikadır.
  */
 export const REQUEUE_GAP = 8;
 /** Araya bu kadar kart girmeyecekse yeniden sormak ezber değil yankı olur; kart sonraki oturuma kalır */

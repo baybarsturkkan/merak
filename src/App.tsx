@@ -8,6 +8,7 @@ import { Rehber } from './pages/Rehber';
 import { Istatistik } from './pages/Istatistik';
 import { Kartlar } from './pages/Kartlar';
 import { Ayarlar } from './pages/Ayarlar';
+import { Dayanak } from './pages/Dayanak';
 import { ErrorScreen } from './components/ErrorScreen';
 import { Starfield } from './components/Starfield';
 import { SyncBadge } from './components/SyncBadge';
@@ -124,6 +125,7 @@ function Shell() {
         {route === 'istatistik' && <Istatistik />}
         {route === 'kartlar' && <Kartlar />}
         {route === 'ayarlar' && <Ayarlar />}
+        {route === 'dayanak' && <Dayanak />}
       </main>
     </div>
   );

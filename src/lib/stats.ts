@@ -19,7 +19,7 @@ export const recalled = (r: ReviewEvent) => r.rating >= 2;
 /**
  * Gerçek hatırlama oranı: yalnızca hatırlama denemeleri (ön test değil).
  * Kart o gün daha önce görüldüyse sayılmaz; dakikalar önce okunan cevabı tekrarlamak
- * hatırlama değildir. "Biliyorum" hissi değil, sonuç. `reviews` zaman sıralı olmalı.
+ * hatırlama değildir. `reviews` zaman sıralı olmalı.
  */
 export function trueRetention(
   reviews: ReviewEvent[],
@@ -42,15 +42,39 @@ function realTries(reviews: ReviewEvent[]): ReviewEvent[] {
   });
 }
 
+export interface ModelCheck {
+  n: number;
+  expected: number;
+  actual: number;
+  /** Hesap kusursuz olsa bile rastlantının yaratabileceği fark (%95) */
+  noise: number;
+}
+
 /** Hesabın beklediği ortalama hatırlama ile gerçekte olan */
-export function modelCheck(states: CardState[], f: FSRS): { n: number; expected: number; actual: number } | null {
+export function modelCheck(states: CardState[], f: FSRS): ModelCheck | null {
   const all = states.flatMap((s) => trials(f, s.reviews));
   if (!all.length) return null;
   return {
     n: all.length,
     expected: all.reduce((a, t) => a + t.expected, 0) / all.length,
     actual: all.filter((t) => t.ok).length / all.length,
+    noise: (1.96 * Math.sqrt(all.reduce((a, t) => a + t.expected * (1 - t.expected), 0))) / all.length,
   };
+}
+
+/** Bundan az denemeyle karşılaştırma yapılmaz */
+export const MODEL_MIN = 50;
+
+/**
+ * Hesap tutuyor mu? Yalnızca rastlantıyla açıklanamayan ve en az 3 puanlık farka “tutmuyor” denir.
+ * Sabit bir eşik az denemede yanıltır: hesap doğruyken bile ±5 puan, 50 denemede dört kişiden birine
+ * boşuna ayar değiştirtirdi.
+ */
+export function modelVerdict(m: ModelCheck): 'az' | 'iyi' | 'kotu' | 'uygun' {
+  if (m.n < MODEL_MIN) return 'az';
+  const diff = m.actual - m.expected;
+  if (Math.abs(diff) <= Math.max(0.03, m.noise)) return 'uygun';
+  return diff > 0 ? 'iyi' : 'kotu';
 }
 
 /** Kalibrasyon: "eminim" dediğinde gerçekte ne kadar doğru çıkıyorsun? */
@@ -161,8 +185,9 @@ export function confidentErrors(reviews: ReviewEvent[], limit = 20): ReviewEvent
 }
 
 /**
- * Çalışılan günlerin serisi. Tek bir boş gün seriyi bozmaz: bir günü kaçırmak alışkanlığı geri
- * götürmez (Lally ve ark., 2010), bozulan seri ise insanı bıraktırır (Silverman ve Barasch, 2023).
+ * Çalışılan günlerin serisi. Tek bir boş gün seriyi bozmaz: bir günü kaçırmak alışkanlığın oluşmasını
+ * kayda değer biçimde etkilemez (Lally ve ark., 2010), serinin bozulduğunu görmek ise devam etme
+ * isteğini azaltır (Silverman ve Barasch, 2023).
  */
 export function streak(reviews: ReviewEvent[], now: Date): number {
   const days = new Set(reviews.map((r) => studyDay(new Date(r.ts))));

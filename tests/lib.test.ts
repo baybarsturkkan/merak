@@ -22,11 +22,13 @@ import {
   answerTrail,
   dayStars,
   modelCheck,
+  modelVerdict,
   streak,
   trueRetention,
   typicalSeconds,
 } from '../src/lib/stats';
 import { studyDay, studyDayStart } from '../src/lib/dates';
+import { EVIDENCE, sourceUrl } from '../src/lib/evidence';
 import { dotSize } from '../src/components/Plots';
 import { CardSchema, eventFilePath, parseEvents, slugDevice } from '../src/lib/schema';
 import { card, ev, review } from './helpers';
@@ -426,6 +428,22 @@ describe('istatistik', () => {
     expect(m.expected).toBeLessThan(1);
   });
 
+  it('hesap için uyarıyı yalnızca rastlantıyla açıklanamayan farkta verir', () => {
+    const m = (n: number, expected: number, actual: number) => ({
+      n,
+      expected,
+      actual,
+      noise: (1.96 * Math.sqrt(expected * (1 - expected) * n)) / n,
+    });
+    expect(modelVerdict(m(49, 0.9, 0.5))).toBe('az');
+    // 50 denemede 6 puan, kusursuz bir hesapta da sık görülür; 400 denemede görülmez
+    expect(modelVerdict(m(50, 0.9, 0.84))).toBe('uygun');
+    expect(modelVerdict(m(400, 0.9, 0.84))).toBe('kotu');
+    expect(modelVerdict(m(400, 0.85, 0.92))).toBe('iyi');
+    // Çok denemede ölçülebilen ama önemsiz fark ayar değiştirtmez
+    expect(modelVerdict(m(5000, 0.9, 0.88))).toBe('uygun');
+  });
+
   it('emin olunan hataları kart başına bir kez listeler', () => {
     const rs = [
       review('a', '2026-10-10T09:00:00Z', 1, { confidence: 3 }),
@@ -491,6 +509,16 @@ describe('istatistik', () => {
     expect(cardPhase(d.states[0])).toBe('tekrar');
     const missed = derive([card('tarih-0001')], [review('tarih-0001', '2026-01-01T10:00:00Z', 1)]);
     expect(cardPhase(missed.states[0])).toBe('ogreniliyor');
+  });
+});
+
+describe('bilimsel dayanak', () => {
+  it('kanıta dayandığı söylenen her kuralın kaynağı vardır', () => {
+    for (const e of EVIDENCE) {
+      if (e.strength !== 'secim') expect(e.sources.length, e.id).toBeGreaterThan(0);
+      for (const s of e.sources) expect(sourceUrl(s), e.id).toMatch(/^https:\/\/(doi\.org\/10\.\d{4,}\/|github\.com\/)\S+$/);
+    }
+    expect(new Set(EVIDENCE.map((e) => e.id)).size).toBe(EVIDENCE.length);
   });
 });
 

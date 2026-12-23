@@ -14,22 +14,23 @@ Bilimsel bulgulara dayalı, ücretsiz bir genel kültür uygulaması. Bildikleri
 
 ## Neye dayanıyor?
 
-“Genel Kültürü Artırmak: Bilimsel Bulgular” belgesindeki bulgular birebir özelliğe dönüştürüldü:
+Çıkış noktası “Genel Kültürü Artırmak: Bilimsel Bulgular” belgesiydi; bulgular sonra özgün makalelerle karşılaştırıldı. Aşağıdaki tablo özettir. Her kuralın kaynağı, kanıtının gücü ve sınırı uygulamadaki [Bilimsel dayanak](https://baybarsturkkan.github.io/merak/#/dayanak) sayfasında ([`src/lib/evidence.ts`](src/lib/evidence.ts)).
 
 | Bulgu | Uygulamada |
 |---|---|
 | Kendini test etmek yeniden okumaktan iyi | Cevabı görmeden önce yazıyor ya da aklından söylüyorsun |
 | Bildiğini desteden atmak zararlı | Kart silinmez; FSRS onu giderek seyrekleştirir |
 | Tekrarlar aylara yayılmalı | FSRS aralıklı tekrar, hedef %90 hatırlama; en kısa ara 1 gün |
-| Aynı gün fazladan tekrar az kazandırır, araya giren uyku çok | Bilemediğin kart oturumda bir kez bilene kadar döner, sonra başka güne kalır |
-| Metin pasajlarında etki daha büyük | Her kartta 1–3 cümlelik bağlam ve “Neden?” alanı |
-| Ön test etkisi | Yeni kartı görmeden önce tahmin ediyorsun |
+| Aynı gün fazladan tekrarın getirisi sonraki günlerde kayboluyor | Bilemediğin kart oturumda bir kez bilene kadar döner, sonra başka güne kalır |
+| Cevabın yanında açıklama görmek, bilgiyi başka yerde kullanmayı kolaylaştırıyor | Her cevaptan sonra “neden?” |
+| Önce tahmin etmek, yanlış olsa bile, sorulan bilgiyi daha iyi hatırlatıyor | Yeni kartın cevabını görmeden önce tahmin ediyorsun |
 | Aşırı düzeltme (emin olunan hata iyi düzelir ama pekişmezse geri gelir) | Cevaptan önce güven puanı; emin olup yanıldığın kart ertesi gün yeniden sorulur |
-| Merak hafızayı güçlendirir | Merak puanı veriyorsun; yeni kartlar merakına göre seçilir |
-| Okuma miktarı en güçlü öngörücü | Okuma günlüğü; her okumadan Claude Code 2–3 kart çıkarır |
-| Popüler yazarlara ve dergilere aşinalık genel bilgiyi öngörür | Rehber: alanlara göre doğrulanmış kitap, podcast, belgesel ve kurs önerileri, yol haritasıyla |
-| Karma çalışma benzer kategorilerde işe yarar | Karıştırılanlar için “hangisi?” kartları |
-| “Biliyorum” hissi güvenilmez | İstatistikte gerçek hatırlama oranı ve güven–doğruluk grafiği |
+| Merak edilen sorunun cevabı daha iyi hatırlanıyor | Merak puanı veriyorsun; yeni kartlar merak ettiğin alanlardan daha çok gelir (soru düzeyindeki bulguyu alanlara genişletmek bizim çıkarımımız) |
+| Çok okuyanlar, zekâ hesaba katılsa bile daha çok şey biliyor (ilişki; neden-sonuç kanıtı değil) | Okuma günlüğü, her okumadan 2–3 kart; Rehber’de doğrulanmış kaynaklar |
+| Benzer seçenekleri elemek yanlışların nedenini de hatırlatıyor | Karıştırılanlar için “hangisi?” kartları |
+| Okurken gelen “biliyorum” hissi yanıltıyor | İstatistikte gerçek hatırlama oranı ve güvenin sonuçla karşılaştırması |
+
+Kart bağlamı, oturumun 30 kart olması ve yeni kart oranları ise tasarım seçimi; araştırmadan gelen sayılar değil.
 
 ## Nasıl çalışıyor?
 

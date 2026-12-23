@@ -485,8 +485,8 @@ function CardRunner({
               <div className="callout callout-warn" role="alert">
                 <IconWarn />
                 <span>
-                  <strong>Emin olduğun bir hata.</strong> Şaşırdığın düzeltme iyi akılda kalır, ama pekişmezse eski
-                  yanlış geri gelir. Açıklamayı oku; yarın yine soracağız.
+                  <strong>Emin olduğun bir hata.</strong> Böyle yanlışlar kolay düzelir, ama doğrusu pekişmezse eskisi geri
+                  gelir. Açıklamayı oku; yarın yine soracağız.
                 </span>
               </div>
             )}
