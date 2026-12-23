@@ -70,11 +70,12 @@ function Shell() {
     return (
       <div className="shell">
         <header className="topbar">
-          <span className="brand">
+          <a className="brand" href="#/bugun">
             <Logo /> Merak
-          </span>
+          </a>
         </header>
-        <Ayarlar welcome />
+        {/* Kaynak sayfası veri istemez; cihazını bağlamamış ziyaretçi de okuyabilsin */}
+        {route === 'dayanak' ? <Dayanak /> : <Ayarlar welcome />}
       </div>
     );
   }
