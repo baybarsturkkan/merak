@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// Sayfanın güvenlik politikası çalışırken kod üretmeyi yasaklar (vite.config.ts); zod hiç denemesin
+z.config({ jitless: true });
+
 /** Kartların ait olduğu alanlar. Dosya adları da bunlardır: kartlar/<alan>.json */
 export const DOMAINS = [
   'tarih',
@@ -29,6 +32,9 @@ export const DOMAIN_LABELS: Record<Domain, string> = {
   ekonomi: 'Ekonomi',
 };
 
+/** Tıklanacak bağlantı web adresi olmalı; `javascript:` ya da başka bir uygulamayı açan adres olamaz */
+const WebUrl = z.string().url().regex(/^https?:\/\//i, 'bağlantı http ya da https olmalı');
+
 /** Görseller yalnızca Wikimedia Commons'tan gelir (ücretsiz, açık lisanslı, CORS'a açık) */
 export const IMAGE_HOST = /^https:\/\/(upload|thumb)\.wikimedia\.org\//;
 
@@ -36,7 +42,7 @@ export const CardImageSchema = z.object({
   /** Wikimedia küçük boyut adresi (960 px); `npm run gorsel` üretir */
   src: z.string().url().regex(IMAGE_HOST, 'görsel Wikimedia Commons’tan olmalı'),
   /** Commons dosya sayfası (atıf bağlantısı) */
-  page: z.string().url(),
+  page: WebUrl,
   /** Görselin kısa açıklaması; show "soru" ise cevabı ele vermez */
   alt: z.string().min(5),
   /** "Yazar · Lisans", ör. "Leonardo da Vinci · Kamu malı" */
@@ -303,7 +309,7 @@ export const GuideItemSchema = z.object({
   /** tr: Türkçesi var, en: yalnızca İngilizce */
   lang: z.enum(['tr', 'en']),
   free: z.boolean().optional(),
-  url: z.string().url().optional(),
+  url: WebUrl.optional(),
   /** Yaklaşık süre ya da hacim: "~350 sayfa", "45 dk'lık bölümler" */
   size: z.string().optional(),
   /** Neden bu kaynak: ne kazandırır, kimin için */

@@ -53,6 +53,12 @@
   --font: 'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Alegreya Variable', 'Iowan Old Style', Georgia, serif;
   --nav-h: 64px;
+  /* Ekranın yan boşluğu; yan çevrilmiş telefonda çentiğin altında yazı ve düğme kalmaz */
+  --edge: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+  /* Altta sabit duran bölüm menüsünün yüksekliği; geniş ekranda menü yukarıdadır */
+  --dock: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  /* Yan çevrilmiş telefonda başlıkla menü arasında kalan yükseklik */
+  --between: calc(100dvh - 150px - env(safe-area-inset-bottom));
   /* Yazı basamakları */
   --fs-1: 0.8rem;
   --fs-2: 0.86rem;
@@ -112,6 +118,18 @@ html {
   background: var(--bg);
 }
 
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+@media (max-width: 899px) {
+  /* Alttaki sabit menü odaklanan ya da görünür yere getirilen öğeyi örtmesin */
+  html:has(.nav) {
+    scroll-padding-bottom: calc(var(--nav-h) + 16px + env(safe-area-inset-bottom));
+  }
+}
+
 .starfield {
   position: fixed;
   inset: 0 auto auto 0;
@@ -130,7 +148,7 @@ body {
   color: var(--text);
   font-family: var(--font);
   /* Koyu zeminde küçük yazı daha zor okunur; gövde bir tık büyük */
-  font-size: 17px;
+  font-size: 106.25%;
   line-height: 1.55;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -187,17 +205,47 @@ textarea {
   color: inherit;
 }
 
+/* Boş duran duyuru bölgesi yer kaplamaz, ama ekran okuyucu için sayfada kalır */
+[role='status']:empty {
+  position: absolute;
+}
+
+/* Ekran değişince odağın geçtiği başlıklar: sekmeyle ulaşılmaz, çerçeve gerekmez */
+[tabindex='-1']:focus {
+  outline: none;
+}
+
 /* ---------- Kabuk ---------- */
+
+/* Klavyeyle gezene menüyü atlatır; odaklanınca görünür */
+.skip {
+  position: fixed;
+  left: 12px;
+  top: 10px;
+  z-index: 60;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+  cursor: pointer;
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
 
 .shell {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 0 16px calc(var(--nav-h) + 32px + env(safe-area-inset-bottom));
+  padding: 0 var(--edge) calc(var(--nav-h) + 32px + env(safe-area-inset-bottom));
 }
 
 /* Ana sayfa: gökyüzü ekranın bütün enini kaplar, geri kalanı aynı hizada durur */
 .shell.full {
-  --side: max(16px, calc(50% - 604px));
+  --side: max(var(--edge), calc(50% - 604px));
   max-width: none;
   padding-inline: 0;
 }
@@ -282,6 +330,9 @@ textarea {
 }
 
 @media (min-width: 900px) {
+  :root {
+    --dock: env(safe-area-inset-bottom);
+  }
   .topbar {
     gap: 24px;
     padding: 18px 0 14px;
@@ -294,8 +345,14 @@ textarea {
     border: 0;
     padding: 0;
   }
+  .nav {
+    min-width: 0;
+  }
+  /* Yazıyı büyüten okurda sığmayan bölümler alt satıra geçer */
   .nav-inner {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     max-width: none;
     gap: 2px;
   }
@@ -307,7 +364,8 @@ textarea {
   }
   .nav a {
     height: 40px;
-    padding: 0 13px;
+    /* Dar kalan satırda (çentikli telefon, yan çevrilmiş) sıkışır: sekiz bölüm tek satıra sığsın */
+    padding: 0 clamp(7px, calc((100vw - 2 * var(--edge) - 760px) / 11), 13px);
     border-radius: 999px;
     font-size: var(--fs-3);
   }
@@ -405,6 +463,7 @@ textarea {
 .part-body > .field,
 .part-body > .grid-2,
 .part-body > .callout,
+.part-body > [role='status'],
 .part-body > details,
 .sheet {
   max-width: 34rem;
@@ -494,21 +553,19 @@ textarea {
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
-  white-space: nowrap;
+  line-height: 1.3;
+  text-align: center;
   cursor: pointer;
   text-decoration: none;
   transition: background 0.15s, border-color 0.15s, transform 0.05s;
-}
-
-.btn:hover {
-  background: var(--surface-2);
 }
 
 .btn:active {
   transform: translateY(1px);
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled='true'] {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -526,14 +583,20 @@ textarea {
   color: var(--accent-ink);
 }
 
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
 .btn-ghost {
   border-color: transparent;
   background: transparent;
   color: var(--text-2);
+}
+
+/* Dokunmatik ekranda “üstünde” rengi basıldıktan sonra da kalırdı */
+@media (hover: hover) {
+  .btn:hover {
+    background: var(--surface-2);
+  }
+  .btn-primary:hover {
+    background: var(--accent-hover);
+  }
 }
 
 .btn-sm {
@@ -686,7 +749,8 @@ kbd {
   animation: pulse 1s ease-in-out infinite;
 }
 
-.sync[data-state='cevrimdisi'] .dot {
+.sync[data-state='cevrimdisi'] .dot,
+.sync[data-state='gecici'] .dot {
   background: var(--muted);
 }
 
@@ -1038,7 +1102,7 @@ kbd {
 .session {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 10px 16px 40px;
+  padding: 10px var(--edge) 40px;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -1130,10 +1194,11 @@ kbd {
 }
 
 .study-main {
+  --pad: 28px;
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 28px 28px 22px;
+  padding: 28px var(--pad) 22px;
   min-width: 0;
 }
 
@@ -1194,6 +1259,12 @@ kbd {
   max-height: 40vh;
 }
 
+/* Kenarı kırpılan çerçevenin içinde kalsın */
+.study-figure .figure-zoom:focus-visible {
+  outline-width: 3px;
+  outline-offset: -5px;
+}
+
 .study-figure .figure-credit {
   padding: 6px 28px 8px;
   color: rgba(255, 255, 255, 0.86);
@@ -1204,9 +1275,50 @@ kbd {
   text-decoration-color: rgba(255, 255, 255, 0.5);
 }
 
+/* Kısa ekranda (360×740 gibi) güven düğmeleri kaydırmadan görünsün */
+@media (max-width: 899px) and (max-height: 780px) {
+  .study-figure[data-veiled='true'] {
+    height: 42px;
+  }
+  .study-figure[data-veiled='true'] > span {
+    font-size: 1.8rem;
+  }
+  .study-figure[data-answered='false'] .figure-zoom img {
+    max-height: 25vh;
+  }
+  .study-main {
+    gap: 14px;
+  }
+  .study-main textarea {
+    min-height: 56px;
+  }
+}
+/* Telefonda cevap, açıklama ve not düğmeleri aynı ekrana sığsın */
+@media (max-width: 899px) {
+  .study-figure[data-answered='true'] .figure-zoom img {
+    max-height: 21vh;
+  }
+}
+@media (max-width: 899px) and (max-height: 780px) {
+  .study-figure[data-answered='true'] .figure-zoom img {
+    max-height: 15vh;
+  }
+}
+@media (max-width: 639px) {
+  /* Uzun yazar adı açıklamayı aşağı itmesin, sondaki lisans da görünsün: iki satır. Tamamı büyütülmüş görselin altında */
+  .study-figure .figure-credit {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    padding-bottom: 0;
+    margin-bottom: 8px;
+    overflow: hidden;
+  }
+}
 @media (max-width: 480px) {
   .study-main {
-    padding: 22px 18px 16px;
+    --pad: 18px;
+    padding: 22px var(--pad) 16px;
   }
   .study-figure .figure-credit {
     padding-inline: 18px;
@@ -1244,7 +1356,8 @@ kbd {
     max-height: calc(100dvh - 160px);
   }
   .with-figure .study-main {
-    padding: 34px 36px 24px;
+    --pad: 36px;
+    padding: 34px var(--pad) 24px;
     justify-content: center;
   }
 }
@@ -1257,6 +1370,7 @@ kbd {
 }
 
 .study-card .question {
+  scroll-margin-top: 12px;
   font-size: clamp(1.7rem, 3.4vw, 2.2rem);
   line-height: 1.16;
 }
@@ -1281,12 +1395,6 @@ kbd {
   align-items: center;
   gap: 4px 10px;
   color: var(--text-2);
-}
-
-.yours .good {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
 }
 
 .card-tools .link-btn {
@@ -1440,9 +1548,24 @@ kbd {
   transition: background 0.15s, border-color 0.15s;
 }
 
-.choice:hover {
-  border-color: var(--spark);
-  background: var(--spark-soft);
+/* Dokunmatik ekranda “üstünde” rengi basıldıktan sonra da kalır, seçilmiş gibi görünür */
+@media (hover: hover) {
+  .choice:hover {
+    border-color: var(--spark);
+    background: var(--spark-soft);
+  }
+}
+
+/* Enter’dan sonra rakamlar etkindir */
+.choices:focus .key {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.ask-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .choice small {
@@ -1503,16 +1626,23 @@ kbd {
 }
 
 .yours {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  flex-wrap: wrap;
   font-size: var(--fs-3);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
 }
 
-.yours .typed {
-  color: var(--text-2);
-  font-style: italic;
+.yours svg {
+  vertical-align: -3px;
+}
+
+@media (max-width: 639px) {
+  /* Uzun yazılmış cevap “neden?”i ekranın altına itmesin */
+  .yours {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
 }
 
 /* ---------- Kart görseli ---------- */
@@ -1603,13 +1733,18 @@ kbd {
   gap: 14px;
 }
 
+.figure-dialog .figure-credit {
+  color: rgba(255, 255, 255, 0.86);
+  text-align: center;
+}
+
 .figure-dialog::backdrop {
   background: rgba(10, 9, 8, 0.6);
 }
 
 .figure-dialog img {
   max-width: 100%;
-  max-height: calc(100dvh - 90px);
+  max-height: calc(100dvh - 130px);
   object-fit: contain;
   border-radius: 6px;
 }
@@ -1638,6 +1773,21 @@ kbd {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.context.after {
+  font-size: var(--fs-2);
+  color: var(--muted);
+}
+
+@media (max-width: 480px) {
+  .session-top .wide-label {
+    display: none;
+  }
+}
+
+.grade-hits.single {
+  grid-template-columns: 1fr;
 }
 
 .grade-hits legend {
@@ -1763,8 +1913,10 @@ kbd {
   color: var(--muted);
 }
 
-.grade:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .grade:hover {
+    background: var(--surface-2);
+  }
 }
 
 .grade.suggested {
@@ -1785,7 +1937,9 @@ kbd {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(24px + env(safe-area-inset-bottom));
+  /* Düğmeler altta: bildirim yukarıda çıkar */
+  top: calc(68px + env(safe-area-inset-top));
+  width: max-content;
   transform: translateX(-50%);
   background: var(--text);
   color: var(--bg);
@@ -1793,8 +1947,10 @@ kbd {
   border-radius: 12px;
   font-size: var(--fs-3);
   z-index: 50;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw - 2 * var(--edge));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  /* Altındaki düğmeye dokunulabilsin */
+  pointer-events: none;
 }
 
 .kbd-hint {
@@ -1843,41 +1999,95 @@ kbd {
   }
 }
 
-@media (max-width: 639px) {
-  /* Telefonda not düğmeleri ekranın altına yapışır: uzun cevapta aşağı kaydırmak gerekmesin */
-  .grade-bar {
+/* Not düğmeleri ekranın altına yapışır: uzun cevapta, telefonda da dizüstünde de, aşağı kaydırmak gerekmesin */
+.grade-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  /* kartın yan boşluğu kadar taşar: çubuk kart genişliğinde görünür */
+  margin: 0 calc(-1 * var(--pad));
+  padding: 10px var(--pad) calc(10px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -8px 16px -12px rgba(0, 0, 0, 0.25);
+}
+
+/* Basık ekranda (yan çevrilmiş telefon, küçük dizüstü) güven düğmeleri de ekranda kalır */
+@media (max-height: 500px), (min-width: 640px) and (max-height: 700px) {
+  .ask-bar {
     position: sticky;
     bottom: 0;
     z-index: 2;
-    /* kartın yan boşluğu kadar taşar: çubuk kart genişliğinde görünür */
-    margin: 0 -28px;
-    padding: 10px 28px calc(10px + env(safe-area-inset-bottom));
+    margin: 0 calc(-1 * var(--pad));
+    padding: 8px var(--pad) calc(8px + env(safe-area-inset-bottom));
     background: var(--surface);
-    border-top: 1px solid var(--border);
-    box-shadow: 0 -8px 16px -12px rgba(0, 0, 0, 0.25);
   }
+}
+
+/* Yan çevrilmiş telefon: uzun soruda da cevap kutusu çubuğun altında kalmasın diye her şey sıkışır */
+@media (min-width: 640px) and (max-height: 500px) {
+  .session {
+    gap: 6px;
+    padding-top: 4px;
+  }
+  .study-main {
+    gap: 12px;
+    padding-top: 16px;
+  }
+  .ask-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+  }
+  .ask-bar .prompt-label .muted {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) {
+  .ask-bar .choice,
+  .grade {
+    min-height: 48px;
+  }
+  .grade-bar {
+    padding-block: 6px calc(6px + env(safe-area-inset-bottom));
+  }
+  .grade-hits {
+    gap: 2px 8px;
+  }
+  .study-main textarea {
+    height: 46px;
+    min-height: 46px;
+  }
+}
+
+/* Çok yakınlaştırılmış ekranda yapışan çubuk cevabı örterdi */
+@media (max-width: 639px) and (max-height: 420px), (max-height: 280px) {
+  .grade-bar,
+  .ask-bar {
+    position: static;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 639px) {
   .grades:not(.one) {
     grid-template-columns: 1fr;
     gap: 8px;
-  }
-  .grades:not(.one) .grade-miss {
-    order: 1;
   }
   .grades:not(.one) .grade-miss .grade {
     flex-direction: row;
     gap: 8px;
     min-height: 48px;
   }
-  /* Açıklama açılınca çubuk ekranı kaplamasın */
-  .grade-bar:has(.why-interval[open]) {
-    position: static;
+  .grades:has(.single) {
+    grid-template-columns: 1fr 1fr;
   }
-}
-
-@media (max-width: 480px) {
-  .grade-bar {
-    margin: 0 -18px;
-    padding-inline: 18px;
+  .grades:has(.single) .grade-miss .grade {
+    flex-direction: column;
+    gap: 0;
+    min-height: 54px;
   }
 }
 
@@ -2188,8 +2398,8 @@ ul.plain {
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
-  margin: 0 -16px;
-  padding: 0 12px;
+  margin: 0 calc(-1 * var(--edge));
+  padding: 0 calc(var(--edge) - 4px);
 }
 
 .areas::-webkit-scrollbar {
@@ -2521,7 +2731,7 @@ select.compact {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 10px 16px 8px;
+  padding: 10px var(--edge) 8px;
 }
 
 [data-theme='light'] .cosmos {
@@ -2540,7 +2750,8 @@ select.compact {
   position: relative;
   height: min(90vw, 62dvh, 32vw + 240px);
   min-height: 320px;
-  margin-inline: -16px;
+  /* Kenara kadar uzanır; çentik varsa alan adları altında kalmasın diye uzanmaz */
+  margin-inline: calc(-1 * max(0px, 32px - var(--edge)));
 }
 
 .sky canvas {
@@ -2581,6 +2792,9 @@ select.compact {
   font-size: var(--fs-2);
   font-weight: 600;
   white-space: nowrap;
+  max-width: min(340px, 86vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
 }
 
@@ -2629,7 +2843,7 @@ button.hub:hover {
 }
 
 .hub span {
-  font-size: calc(var(--shadow-d, 130px) * 0.13);
+  font-size: max(12.5px, calc(var(--shadow-d, 130px) * 0.13));
   font-weight: 650;
   color: #ffd9ab;
 }
@@ -2669,6 +2883,12 @@ button.hub:hover {
 
 .home-head h1 {
   font-size: clamp(2.1rem, 5vw, 3.3rem);
+}
+
+.home-head .btn {
+  align-self: flex-start;
+  margin-top: 4px;
+  pointer-events: auto;
 }
 
 .home-head p {
@@ -2747,7 +2967,28 @@ input[type='range']:focus-visible {
   max-width: 46ch;
 }
 
-@media (min-width: 900px) {
+/* Yan çevrilmiş telefon: gökyüzü solda, yazılar yanında; “Çalış” kaydırmadan görünür */
+@media (min-width: 640px) and (max-height: 500px) {
+  .cosmos {
+    display: grid;
+    grid-template: repeat(3, auto) 1fr / minmax(0, 1.15fr) minmax(0, 1fr);
+    column-gap: 20px;
+  }
+  .cosmos .sky {
+    grid-area: 1 / 1 / 5;
+    height: var(--between);
+    min-height: 200px;
+    margin-right: 0;
+  }
+  .cosmos > :not(.sky) {
+    grid-column: 2;
+  }
+  .cosmos .home-head h1 {
+    font-size: 1.7rem;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 501px) {
   /* Gökyüzü bütün sahneyi doldurur; yazılar köşelerde, gökadanın dışında durur */
   .cosmos {
     display: grid;
@@ -2813,6 +3054,7 @@ input[type='range']:focus-visible {
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-lift);
   animation: rise 0.28s ease-out;
+  scroll-margin: 12px 0;
 }
 
 @keyframes rise {
@@ -2844,6 +3086,12 @@ input[type='range']:focus-visible {
 .star-body h2 {
   font-size: 1.35rem;
   padding-right: 32px;
+}
+
+/* Cevap açılmadan: soru */
+.star-body h2.ask {
+  font-size: 1.2rem;
+  line-height: 1.25;
 }
 
 .star-domain {
@@ -2897,8 +3145,8 @@ input[type='range']:focus-visible {
   list-style: none;
   display: flex;
   gap: 10px;
-  margin: 0 -16px;
-  padding: 0 16px 6px;
+  margin: 0 calc(-1 * var(--edge));
+  padding: 0 var(--edge) 6px;
   overflow-x: auto;
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
@@ -2907,7 +3155,7 @@ input[type='range']:focus-visible {
 .fading li {
   flex: none;
   scroll-snap-align: start;
-  scroll-margin-left: 16px;
+  scroll-margin-left: var(--edge);
 }
 
 .fading button {
@@ -3072,6 +3320,40 @@ input[type='range']:focus-visible {
   font-size: var(--fs-3);
 }
 
+/* Yüksek karşıtlık kipi zemin renklerini siler: bilgi taşıyan noktalar kendi renginde kalsın */
+@media (forced-colors: active) {
+  .dot,
+  .axis i,
+  .axis-hole,
+  .day-stack i,
+  .answers i,
+  .goal i,
+  .weeks i,
+  .mark,
+  .horizon i,
+  .horizon-hole,
+  .why-legend li::before,
+  .route li::before,
+  .tl-dot,
+  .lives i,
+  .order-item::before,
+  input[type='range'],
+  .era span,
+  .era i,
+  .timebar span,
+  .nav a[aria-current='page']::after {
+    forced-color-adjust: none;
+  }
+  .option[aria-pressed='true'],
+  .option[data-result='dogru'],
+  .toggle[aria-pressed='true'],
+  .area[aria-pressed='true'],
+  .grade.suggested {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -3080,6 +3362,15 @@ input[type='range']:focus-visible {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Ayarlar’da “Hareketi durdur” seçildi */
+:root[data-motion='az'] *,
+:root[data-motion='az'] *::before,
+:root[data-motion='az'] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }
 
 /* ---------- Atlas ---------- */
@@ -3103,6 +3394,11 @@ input[type='range']:focus-visible {
   height: 100%;
   border-radius: 50%;
   touch-action: none;
+}
+
+.globe canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .globe-zoom {
@@ -3172,6 +3468,71 @@ input[type='range']:focus-visible {
   font-size: var(--fs-4);
 }
 
+/* Her durakta yazı ve görsel yeniden belirir */
+.star-card.big > :not(.icon-btn) {
+  animation: rise 0.28s ease-out;
+}
+
+/* Zaman yolculuğu telefonda: küçük kürenin yanında düğmeler, altında durağın adı ve nedeni; hepsi kaydırmadan görünür */
+@media (max-width: 899px), (max-height: 500px) {
+  .atlas-top {
+    scroll-margin-top: 8px;
+  }
+  .touring .atlas-top {
+    grid-template-columns: min(44vw, 32dvh) minmax(0, 1fr);
+    gap: 14px 18px;
+    align-items: center;
+  }
+  .touring .atlas-side {
+    display: contents;
+  }
+  .touring .globe-zoom {
+    display: none;
+  }
+  .touring .atlas-side .row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .touring .star-card.big {
+    grid-area: 2 / 1 / auto / -1;
+    gap: 12px;
+  }
+  .touring .star-card.big h2 {
+    font-size: 1.6rem;
+  }
+  .touring .star-card.big .star-body {
+    font-size: var(--fs-3);
+  }
+  .touring .star-card.big img {
+    order: 1;
+    height: clamp(130px, 26dvh, 260px);
+  }
+  .touring .star-card.big .icon-btn {
+    top: 6px;
+    right: 6px;
+  }
+}
+
+/* Yan çevrilmiş telefonda küre ekrana sığar, yazı yanındadır */
+@media (min-width: 640px) and (max-height: 500px) {
+  .atlas-top {
+    grid-template-columns: var(--between) minmax(0, 1fr);
+    gap: 28px;
+    align-items: center;
+  }
+  .touring .atlas-top {
+    grid-template: auto 1fr / min(30vw, 46dvh) minmax(0, 1fr);
+    align-items: start;
+  }
+  .touring .atlas-side .row {
+    grid-area: 2 / 1;
+  }
+  .touring .star-card.big {
+    grid-area: 1 / 2 / 3;
+  }
+}
+
 .around {
   list-style: none;
   margin: 0;
@@ -3195,9 +3556,14 @@ input[type='range']:focus-visible {
   cursor: pointer;
 }
 
-.around button:hover,
 .around button[aria-current='true'] {
   background: var(--accent-soft);
+}
+
+@media (hover: hover) {
+  .around button:hover {
+    background: var(--accent-soft);
+  }
 }
 
 .around button:focus-visible {
@@ -3305,7 +3671,7 @@ input[type='range']:focus-visible {
   }
 }
 
-@media (min-width: 900px) {
+@media (min-width: 900px) and (min-height: 501px) {
   .atlas-top {
     grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
     gap: 52px;
@@ -3505,7 +3871,97 @@ input[type='range']:focus-visible {
   flex: none;
 }
 
-@media (min-width: 900px) {
+@media (max-width: 639px) {
+  /* Süre işlerken dört seçenek de görünsün */
+  .closeup {
+    gap: 14px;
+  }
+  .closeup-frame {
+    height: min(34vh, 440px);
+  }
+  .closeup .options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .closeup .option .key {
+    display: none;
+  }
+  .closeup .option {
+    padding: 10px 12px;
+    font-size: var(--fs-2);
+    line-height: 1.3;
+  }
+}
+
+/* Yan çevrilmiş telefon: görsel ya da küre solda, soru yanında; süre işlerken dört seçenek de görünür */
+@media (min-width: 640px) and (max-height: 500px) {
+  .closeup,
+  .where,
+  .order {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+  .where {
+    grid-template-columns: var(--between) minmax(0, 1fr);
+  }
+  .closeup-frame {
+    height: var(--between);
+  }
+  .closeup-side,
+  .where-side,
+  .order-now {
+    gap: 8px;
+  }
+  .closeup-side h2 {
+    font-size: 1.25rem;
+  }
+  .closeup .options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .closeup .option .key {
+    display: none;
+  }
+  .closeup .option {
+    padding: 8px 12px;
+    font-size: var(--fs-2);
+    line-height: 1.3;
+  }
+  .order-now,
+  .closeup-frame,
+  .where .globe {
+    position: sticky;
+    top: 12px;
+    align-self: start;
+  }
+  /* Seçtikten sonra: doğrusu, açıklaması ve “Sonraki” birlikte görünür; uzun açıklama kaydırılır */
+  .closeup:has([data-done='true']) h2,
+  .closeup:has([data-done='true']) .option:disabled {
+    display: none;
+  }
+  .game-why {
+    line-height: 1.45;
+  }
+  .closeup-side .btn-primary,
+  .where-side .btn-primary {
+    position: sticky;
+    bottom: calc(var(--dock) + 8px);
+    /* Altından geçen yazı düğmeye değmeden silinsin */
+    box-shadow: 0 -10px 10px -2px var(--bg), 0 10px 0 var(--bg);
+  }
+}
+
+/* Başlık satırı da yer tutmasın; bölüm menüsü altta durur */
+@media (min-width: 640px) and (max-width: 899px) and (max-height: 500px) {
+  .shell:has(.game) .topbar {
+    padding: 8px 0 0;
+  }
+  .shell:has(.game) .topbar > :not(.nav) {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 501px) {
   .closeup {
     grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
     gap: 40px;
@@ -3638,12 +4094,19 @@ input[type='range']:focus-visible {
   cursor: pointer;
 }
 
-.slot:hover,
 .slot:focus-visible {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-text);
   outline: none;
+}
+
+@media (hover: hover) {
+  .slot:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
 }
 
 .where-km {

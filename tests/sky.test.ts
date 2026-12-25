@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { orbitLayout, project, recallRadius, RING, SECTOR, SKY_ORDER, starRadius } from '../src/lib/orbit';
+import { orbitLayout, project, recallRadius, RING, SECTOR, SKY_ORDER, starRadius, crowding } from '../src/lib/orbit';
 import { impactAt, rayPath, SHADOW } from '../src/components/blackhole';
 import { DOMAINS } from '../src/lib/schema';
 import { card } from './helpers';
@@ -22,16 +22,16 @@ describe('yörüngeler', () => {
   it('hatırlama olasılığı düştükçe yıldız karadeliğe yaklaşır, hiçbir zaman içine girmez', () => {
     let last = Infinity;
     for (let r = 1; r >= 0; r -= 0.05) {
-      const x = recallRadius(r, 0.16);
+      const x = recallRadius(r, 0.16, 0.9);
       expect(x).toBeLessThanOrEqual(last);
       expect(x).toBeGreaterThan(0.16);
       last = x;
     }
-    expect(recallRadius(1, 0.16)).toBeCloseTo(RING.outer);
+    expect(recallRadius(1, 0.16, 0.9)).toBeCloseTo(RING.outer);
   });
 
   it('tekrar vakti gelen yıldız kesikli çizginin içinde, gelmeyen dışındadır', () => {
-    const line = recallRadius(0.9, 0.16);
+    const line = recallRadius(0.9, 0.16, 0.9);
     for (const spread of [-1, 0, 1]) {
       // Yuvarlama yüzünden olasılık hedefin bir tık üstünde ya da altında kalabilir
       expect(starRadius(0.905, true, spread, 0.9, 0.16)).toBeLessThan(line);
@@ -64,5 +64,17 @@ describe('ışığın yolu', () => {
     const path = rayPath(b, 60_000);
     const phi = (path.findIndex((u, i) => i > 0 && u === 0) / 59_999) * Math.PI * 3;
     expect(phi - Math.PI).toBeCloseTo(2 / b + ((15 * Math.PI) / 16) * (1 / b) ** 2, 3);
+  });
+});
+
+describe('kalabalık gökyüzü', () => {
+  it('seyrekken ışımalar tam, yığılınca küçük; yayılınca yeniden büyür', () => {
+    const spread = Array.from({ length: 20 }, (_, i) => 0.62 + i * 0.017);
+    const pile = Array.from({ length: 20 }, () => 0.55);
+    expect(crowding([0.7], 160, 0.7)).toBe(1);
+    expect(crowding(spread, 550, 0.6)).toBe(1);
+    expect(crowding(pile, 550, 0.6)).toBeLessThan(0.8);
+    expect(crowding(pile, 170, 0.7)).toBeCloseTo(0.3);
+    expect(crowding(pile, 550, 0.6)).toBeLessThan(crowding(spread, 550, 0.6));
   });
 });

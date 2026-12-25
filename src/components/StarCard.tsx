@@ -1,12 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { bringIntoView } from '../app/focus';
 import { dueLabel, pct } from '../app/format';
 import { whenText } from '../lib/atlas';
+import { normalize } from '../lib/match';
 import { DOMAIN_LABELS } from '../lib/schema';
 import type { CardState } from '../lib/state';
 import { IconX } from './Icons';
 import { AxisStar, RecallAxis } from './Plots';
 
-/** Seçilen yıldızın künyesi. Yanmamış yıldızda cevap ele verilmez. */
+/**
+ * Seçilen yıldızın künyesi. Gökyüzünde önce yalnızca sorudur: ad, yıl ve yer çoğu kartta cevabın kendisidir,
+ * görüp “biliyordum” demek hatırlamak değildir. Yanmamış yıldızda cevap hiç gösterilmez.
+ */
 export function StarCard({
   state,
   recall,
@@ -14,6 +19,7 @@ export function StarCard({
   due,
   now,
   big = false,
+  named = false,
   onClose,
 }: {
   state: CardState;
@@ -24,25 +30,46 @@ export function StarCard({
   now: Date;
   /** Zaman yolculuğu: görsel öne çıkar, soru yerine bilginin kendisi anlatılır */
   big?: boolean;
+  /** Atlas: adı, yılı ve yeri haritada zaten yazar */
+  named?: boolean;
   onClose: () => void;
 }) {
   const { card, isNew } = state;
   const [open, setOpen] = useState<string | null>(null);
   const shown = open === card.id;
+  const told = !isNew && (big || named || shown);
+  /** Ad cevabı zaten söylüyorsa (“Sputnik 1’in fırlatılışı”) soru sorulmaz, nedeni anlatılır */
+  const given = big || (named && normalize(card.label ?? '').includes(normalize(card.answer)));
+  const box = useRef<HTMLElement>(null);
+  // Telefonda künye gökyüzünün altındadır; yıldıza dokununca ekranın dışında kalmasın
+  useEffect(() => {
+    if (!big) bringIntoView(box.current);
+  }, [big, card.id, shown]);
   return (
-    <article className={`star-card d-${card.domain}${big ? ' big' : ''}`} aria-live="polite">
-      {!isNew && card.image && <img src={card.image.src} alt="" crossOrigin="anonymous" referrerPolicy="no-referrer" />}
-      <div className="star-body">
+    <article
+      ref={box}
+      className={`star-card d-${card.domain}${big ? ' big' : ''}`}
+      aria-live="polite"
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+    >
+      {!isNew && card.image && (
+        <img key={card.id} src={card.image.src} alt="" crossOrigin="anonymous" referrerPolicy="no-referrer" />
+      )}
+      <div className="star-body" key={big ? `${card.id}+` : 'yazi'}>
         <p className="star-domain">
           <span className="dot" /> {DOMAIN_LABELS[card.domain]}
-          {!isNew && card.when && `, ${whenText(card.when)}`}
-          {!isNew && card.where && `, ${card.where.name}`}
+          {told && card.when && `, ${whenText(card.when)}`}
+          {told && card.where && `, ${card.where.name}`}
         </p>
-        <h2>{isNew ? 'Bu yıldız henüz doğmadı' : (card.label ?? card.question)}</h2>
-        <p>{big ? card.why : card.question}</p>
+        {isNew ? (
+          <h2>Bu yıldız henüz doğmadı</h2>
+        ) : (
+          <h2 className={told ? undefined : 'ask'}>{told ? (card.label ?? card.question) : card.question}</h2>
+        )}
+        {(isNew || told) && <p>{given && !isNew ? card.why : card.question}</p>}
         {isNew ? (
           <p className="muted small">Şimdilik toz kuşağında. Çalışırken karşına çıkınca doğacak.</p>
-        ) : big ? null : shown ? (
+        ) : given ? null : shown ? (
           <p>
             <strong>{card.answer}</strong>
           </p>

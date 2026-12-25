@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useApp } from '../app/context';
+import { bringIntoView } from '../app/focus';
 import { findInLog, orderedItems, readingKind, sortGuides } from '../lib/guide';
 import {
   GUIDE_AREA_LABELS,
@@ -99,7 +100,7 @@ export function Rehber() {
     setOnlyTr(false);
     setOnlyFree(false);
     setOpen(id);
-    requestAnimationFrame(() => document.getElementById(`kaynak-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    requestAnimationFrame(() => bringIntoView(document.getElementById(`kaynak-${id}`), 'center'));
   };
 
   const startLog = (item: GuideItem) => {
@@ -309,7 +310,7 @@ function SourceRow({
           <p>{item.why}</p>
           {item.size && <p className="muted small">{item.size}</p>}
           {saved && (
-            <p className="good" role="status">
+            <p className="good" role="status" data-focus>
               Günlüğe eklendi. Claude Code’da <code>/okuma</code> yazınca bu kaynaktan kart çıkarılır.
             </p>
           )}

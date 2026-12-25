@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../app/context';
+import { focusHeading } from '../app/focus';
 import { go } from '../app/router';
 import { num } from '../app/format';
 import type { Card, Game } from '../lib/schema';
@@ -54,7 +55,7 @@ const GAMES: Info[] = [
   {
     id: 'nerede',
     name: 'Nerede?',
-    how: 'Olayın geçtiği yeri kürede işaretle. Yaklaştıkça puan artar.',
+    how: 'Olay nerede oldu, eser nerede doğdu, roman nerede geçiyor? Kürede işaretle; yaklaştıkça puan artar.',
     max: WHERE.rounds * WHERE.best,
     min: 8,
     ready: (d) => d.states.filter((s) => s.card.where && s.card.label).length,
@@ -74,6 +75,25 @@ export default function Oyun() {
   const [game, setGame] = useState<Game | null>(null);
   const [seed, setSeed] = useState(0);
   const [result, setResult] = useState<{ score: number; log: RoundLog[]; best: number } | null>(null);
+
+  // Menü, oyun ve sonuç arasında geçince odak yeni başlığa geçer (sayfa ilk açılışta App’e aittir)
+  const screen = result ? 'sonuc' : game ? `${game}:${seed}` : 'menu';
+  const shown = useRef(screen);
+  useEffect(() => {
+    if (shown.current === screen) return;
+    shown.current = screen;
+    focusHeading();
+  }, [screen]);
+
+  const menu = () => {
+    setGame(null);
+    setResult(null);
+  };
+  // Oyunun içindeyken menüden yeniden “Oyun”a basan listeye dönmek ister (router.ts, revisit)
+  useEffect(() => {
+    window.addEventListener('hashchange', menu);
+    return () => window.removeEventListener('hashchange', menu);
+  }, []);
 
   if (!data || loading) return <p className="muted page">Oyunlar hazırlanıyor…</p>;
 
@@ -95,14 +115,14 @@ export default function Oyun() {
   };
 
   if (result) {
-    return <Result info={info} {...result} onAgain={() => start(game)} onMenu={() => setGame(null)} />;
+    return <Result info={info} {...result} onAgain={() => start(game)} onMenu={menu} />;
   }
 
   const props = { data, seed, onFinish: finish };
   return (
     <div className="page wide game" key={seed}>
       <div className="game-bar">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setGame(null)}>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={menu}>
           <IconX width={18} height={18} /> Bırak
         </button>
         <h1>{info.name}</h1>
@@ -224,10 +244,11 @@ function Result({
     <div className="page wide">
       <div className="result-head">
         <p className="eyebrow">{info.name}</p>
-        <p className="result-score">
+        <h1 className="result-score">
+          <span className="sr-only">{info.name} puanın: </span>
           {num(score)}
           <small> / {num(info.max)}</small>
-        </p>
+        </h1>
         <p>
           {record && best > 0
             ? `Yeni rekor. Önceki en iyin ${num(best)} idi.`
@@ -272,6 +293,15 @@ interface GameProps {
   onFinish: Finish;
 }
 
+/** Yeni soruda odak soruya geçer: “Sonraki” düğmesi ekrandan kalkmıştır */
+function useQuestionFocus(i: number) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (i > 0) ref.current?.focus({ preventScroll: true });
+  }, [i]);
+  return ref;
+}
+
 /* ---------- Yakın plan ---------- */
 
 function CloseUp({ data, seed, onFinish }: GameProps) {
@@ -286,6 +316,7 @@ function CloseUp({ data, seed, onFinish }: GameProps) {
   const bar = useRef<HTMLSpanElement>(null);
   const started = useRef(0);
   const reduced = useReducedMotion();
+  const ask = useQuestionFocus(i);
   const round = rounds[i];
 
   useEffect(() => preloadImages(rounds.map((r) => r.card.image!.src)), [rounds]);
@@ -363,7 +394,12 @@ function CloseUp({ data, seed, onFinish }: GameProps) {
         <span className="timebar" aria-hidden>
           <span ref={bar} />
         </span>
-        <h2>Bu görsel hangisi?</h2>
+        <h2 ref={ask} tabIndex={-1}>
+          Bu görsel hangisi?
+        </h2>
+        <p className="sr-only" role="status">
+          {picked && (picked === round.card.id ? 'Doğru.' : `Yanlış. Doğrusu: ${round.card.label}.`)}
+        </p>
         <div className="options">
           {round.options.map((o, k) => (
             <button
@@ -379,7 +415,10 @@ function CloseUp({ data, seed, onFinish }: GameProps) {
               <kbd className="key" aria-hidden>
                 {k + 1}
               </kbd>
-              {o.label}
+              <span>
+                {picked && (o.id === round.card.id ? '✓ ' : o.id === picked ? '✗ ' : '')}
+                {o.label}
+              </span>
             </button>
           ))}
         </div>
@@ -453,11 +492,10 @@ function TimelineGame({ data, seed, onFinish }: GameProps) {
             </div>
           </article>
         )}
-        {last && (
-          <p className={last.ok ? 'order-ok' : 'order-bad'} role="status">
-            {last.ok ? 'Doğru yer.' : 'Orası değildi, kart doğru yerine kondu.'}
-          </p>
-        )}
+        <p className={last?.ok ? 'order-ok' : 'order-bad'} role="status">
+          {last && (last.ok ? 'Doğru yer.' : 'Orası değildi, kart doğru yerine kondu.')}
+          {last && <span className="sr-only"> {over ? 'Oyun bitti.' : `Sıradaki: ${card.label}.`}</span>}
+        </p>
       </div>
 
       <ol className="order-line">
@@ -499,6 +537,7 @@ function Where({ data, seed, onFinish }: GameProps) {
   const [km, setKm] = useState<number | null>(null);
   const [score, setScore] = useState(0);
   const log = useRef<RoundLog[]>([]);
+  const ask = useQuestionFocus(i);
   const card = rounds[i];
   const target = card.where!;
 
@@ -547,7 +586,7 @@ function Where({ data, seed, onFinish }: GameProps) {
         arc={km !== null}
         focus={focus}
         onPick={(lat, lon) => km === null && setGuess({ lat, lon })}
-        ariaLabel="Yer işaretlemek için dünya küresi"
+        ariaLabel="Dünya küresi. Ok tuşlarıyla çevir, artı ve eksiyle yakınlaştır, Enter ile ortadaki noktayı işaretle."
       />
       <div className="where-side">
         <p className="game-status">
@@ -559,7 +598,9 @@ function Where({ data, seed, onFinish }: GameProps) {
         <article className="order-card">
           {card.image && <img src={card.image.src} alt="" crossOrigin="anonymous" referrerPolicy="no-referrer" />}
           <div>
-            <h2>{card.label}</h2>
+            <h2 ref={ask} tabIndex={-1}>
+              {card.label}
+            </h2>
             <p className="muted">{km === null ? 'Nerede? Küreyi çevir, yakınlaştır, dokun.' : target.name}</p>
           </div>
         </article>

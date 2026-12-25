@@ -12,6 +12,8 @@ export interface FileContent {
 
 /** Veri deposuna erişim: GitHub (yayında) ya da yerel veri/ klasörü (geliştirmede) */
 export interface Store {
+  /** Cihaz saatinin sunucudan sapması (sn); bilinmiyorsa 0 ya da yok */
+  clockSkew?: number;
   readonly kind: 'github' | 'local';
   /** Cache anahtarı: farklı depoların önbelleği karışmasın */
   readonly id: string;
@@ -27,9 +29,11 @@ export interface Store {
 
 export class AuthError extends Error {}
 export class OfflineError extends Error {}
+/** GitHub ayakta değil ya da istekleri geçici olarak sınırlıyor; kendiliğinden yeniden denenir */
+export class BusyError extends Error {}
 export class NotFoundError extends Error {}
 
-export { mergeJsonl } from './merge';
+export { mergeJsonl, missingLines } from './merge';
 
 export function b64encode(s: string): string {
   const bytes = new TextEncoder().encode(s);

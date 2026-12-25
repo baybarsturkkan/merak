@@ -1,6 +1,7 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useRef, type MouseEvent } from 'react';
 import { AppProvider, useApp } from './app/context';
-import { useRoute, type Route } from './app/router';
+import { focusHeading, keepFocus } from './app/focus';
+import { revisit, useRoute, type Route } from './app/router';
 import { Bugun } from './pages/Bugun';
 import { Calisma } from './pages/Calisma';
 import { Okuma } from './pages/Okuma';
@@ -44,9 +45,17 @@ const MORE: typeof NAV = [
   { route: 'ayarlar', label: 'Ayarlar', Icon: IconGear, hint: 'Telefonu bağla, hatırlatıcı kur, günlük hedefler' },
 ];
 
+const TITLES = {
+  ...Object.fromEntries([...NAV, ...MORE].map((n) => [n.route, n.label])),
+  calis: 'Çalışma',
+  dayanak: 'Bilimsel dayanak',
+  daha: 'Daha',
+} as Record<Route, string>;
+
 function Daha() {
   return (
     <div className="page">
+      <h1 className="sr-only">Daha</h1>
       <nav className="more" aria-label="Diğer bölümler">
         {MORE.map(({ route, label, Icon, hint }) => (
           <a key={route} href={`#/${route}`}>
@@ -66,6 +75,17 @@ function Shell() {
   const route = useRoute();
   const { engine } = useApp();
 
+  useEffect(keepFocus, []);
+
+  // Bölüm değişince sekme adı da odak da değişir: ekran okuyucu nereye gelindiğini söylesin
+  const first = useRef(true);
+  useEffect(() => {
+    document.title = route === 'bugun' ? 'Merak' : `${TITLES[route]} – Merak`;
+    // Çalışma ekranı odağı kendisi yönetir
+    if (!first.current && route !== 'calis') focusHeading();
+    first.current = false;
+  }, [route]);
+
   if (!engine) {
     return (
       <div className="shell">
@@ -75,15 +95,32 @@ function Shell() {
           </a>
         </header>
         {/* Kaynak sayfası veri istemez; cihazını bağlamamış ziyaretçi de okuyabilsin */}
-        {route === 'dayanak' ? <Dayanak /> : <Ayarlar welcome />}
+        <main>{route === 'dayanak' ? <Dayanak /> : <Ayarlar welcome />}</main>
       </div>
     );
   }
 
-  if (route === 'calis') return <Calisma />;
+  if (route === 'calis')
+    return (
+      <main>
+        <Calisma />
+      </main>
+    );
+
+  const link = (r: Route) => ({
+    href: `#/${r}`,
+    'aria-current': route === r ? ('page' as const) : undefined,
+    // Yeni sekmede açma tuşlarına karışılmaz
+    onClick: (e: MouseEvent) => {
+      if (route === r && !e.ctrlKey && !e.metaKey && !e.shiftKey) revisit();
+    },
+  });
 
   return (
     <div className={`shell${route === 'bugun' ? ' full' : ''}`}>
+      <button type="button" className="skip" onClick={focusHeading}>
+        İçeriğe geç
+      </button>
       <header className="topbar">
         <a className="brand" href="#/bugun">
           <Logo /> Merak
@@ -92,13 +129,13 @@ function Shell() {
         <nav className="nav" aria-label="Bölümler">
           <div className="nav-inner">
             {NAV.map(({ route: r, label, Icon }) => (
-              <a key={r} href={`#/${r}`} aria-current={route === r ? 'page' : undefined}>
+              <a key={r} {...link(r)}>
                 <Icon />
                 {label}
               </a>
             ))}
             {MORE.map(({ route: r, label }) => (
-              <a key={r} className="wide-only" href={`#/${r}`} aria-current={route === r ? 'page' : undefined}>
+              <a key={r} className="wide-only" {...link(r)}>
                 {label}
               </a>
             ))}

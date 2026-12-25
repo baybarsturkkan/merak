@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { encode } from 'uqr';
-import { cleanCode, isPairText, makeCode, seal, showCode, unseal, type PairPayload } from '../lib/pair';
+import { CODE_LENGTH, cleanCode, isPairText, makeCode, seal, showCode, unseal, type PairPayload } from '../lib/pair';
 import type { Connection } from '../store/config';
 import { IconWarn } from './Icons';
 
 const VISIBLE_MS = 3 * 60_000;
 
-/** Bilgisayarda: bağlantıyı telefona taşıyan karekod */
+/** Bağlı cihazda: bağlantıyı başka cihaza taşıyan karekod */
 export function ShowPairing({ conn }: { conn: Connection }) {
   const [qr, setQr] = useState<{ path: string; size: number; code: string } | null>(null);
+  /** Öbür cihaz okudu: karekod kalkar, kod görünür. İkisi aynı karede durmaz */
+  const [scanned, setScanned] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Ekranda unutulmasın
@@ -19,21 +21,46 @@ export function ShowPairing({ conn }: { conn: Connection }) {
   }, [qr]);
 
   const create = async () => {
+    if (busy) return;
     setBusy(true);
     const code = makeCode();
     const text = await seal({ repo: conn.repo, token: conn.token, branch: conn.branch }, code);
     const { data, size } = encode(text, { ecc: 'M', border: 3 });
     let path = '';
     data.forEach((row, y) => row.forEach((on, x) => (path += on ? `M${x} ${y}h1v1h-1z` : '')));
+    setScanned(false);
     setQr({ path, size, code });
     setBusy(false);
   };
 
   if (!qr) {
     return (
-      <button type="button" className="btn btn-primary" onClick={create} disabled={busy}>
-        {busy ? 'Hazırlanıyor…' : 'Karekod göster'}
-      </button>
+      <div className="row">
+        <button type="button" className="btn btn-primary" onClick={create} aria-disabled={busy}>
+          {busy ? 'Hazırlanıyor…' : 'Karekod göster'}
+        </button>
+      </div>
+    );
+  }
+  if (scanned) {
+    return (
+      <div className="stack">
+        <div data-focus>
+          <p>Öbür cihaza şu kodu yaz:</p>
+          <p className="pair-code" aria-hidden>
+            {showCode(qr.code)}
+          </p>
+          <p className="sr-only">{[...qr.code].join(' ')}</p>
+        </div>
+        <div className="row">
+          <button type="button" className="btn btn-sm" onClick={() => setQr(null)}>
+            Bağlandı
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={create} aria-disabled={busy}>
+            Okuyamadı, yeni karekod göster
+          </button>
+        </div>
+      </div>
     );
   }
   return (
@@ -44,17 +71,22 @@ export function ShowPairing({ conn }: { conn: Connection }) {
       </svg>
       <div className="stack">
         <ol className="steps">
-          <li>Telefonda Merak’ı aç.</li>
+          <li>Öbür cihazda Merak’ı aç.</li>
           <li>“Karekodu tara”ya bas, kamerayı buraya tut.</li>
-          <li>Şu kodu yaz:</li>
+          <li>Kod isteyince aşağıdaki düğmeye bas.</li>
         </ol>
-        <p className="pair-code">{showCode(qr.code)}</p>
+        <div className="row">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setScanned(true)}>
+            Okudu, kodu göster
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setQr(null)}>
+            Vazgeç
+          </button>
+        </div>
         <p className="muted small">
-          Karekod ile kod birlikte depona erişim verir; ekran görüntüsünü paylaşma. Üç dakika sonra kaybolur.
+          Karekod ile kod birlikte depona erişim verir, bu yüzden aynı anda görünmezler. Üç dakika sonra ikisi de
+          kaybolur.
         </p>
-        <button type="button" className="btn btn-sm" onClick={() => setQr(null)}>
-          Gizle
-        </button>
       </div>
     </div>
   );
@@ -148,6 +180,7 @@ export function ScanPairing({ onPaired }: { onPaired: (p: PairPayload) => void |
   };
 
   const connect = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -189,7 +222,7 @@ export function ScanPairing({ onPaired }: { onPaired: (p: PairPayload) => void |
           }}
         >
           <label className="field">
-            Karekod okundu. Yanında yazan 8 karakter
+            Karekod okundu. Öbür cihazda “Okudu, kodu göster”e bas, çıkan {CODE_LENGTH} karakteri yaz
             <input
               type="text"
               className="pair-input"
@@ -199,12 +232,17 @@ export function ScanPairing({ onPaired }: { onPaired: (p: PairPayload) => void |
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
-              maxLength={10}
-              placeholder="XXXX XXXX"
+              maxLength={CODE_LENGTH + 2}
+              placeholder={showCode('X'.repeat(CODE_LENGTH))}
             />
           </label>
           <div className="row">
-            <button type="submit" className="btn btn-primary" disabled={busy || cleanCode(code).length !== 8}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={cleanCode(code).length !== CODE_LENGTH}
+              aria-disabled={busy}
+            >
               {busy ? 'Bağlanıyor…' : 'Bağlan'}
             </button>
             <button type="button" className="btn btn-ghost" onClick={() => setPhase('hazir')}>

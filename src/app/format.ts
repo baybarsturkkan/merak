@@ -20,6 +20,14 @@ export function dueLabel(due: Date, now: Date): string {
   return due <= now ? 'şimdi' : inDays(studyDay(due) - studyDay(now));
 }
 
+/** Bir anı kısaca yazar: “bugün 14:32”, “27 Eki 2026 21:05” */
+export function moment(iso: string, now: Date): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  const day = d.toDateString() === now.toDateString() ? 'bugün' : d.toLocaleDateString('tr-TR', { dateStyle: 'medium' });
+  return `${day} ${time}`;
+}
+
 export function plural(n: number, word: string): string {
   return `${num(n)} ${word}`;
 }

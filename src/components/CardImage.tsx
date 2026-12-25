@@ -30,7 +30,7 @@ export function CardImage({
           type="button"
           className="figure-zoom"
           onClick={() => dialog.current?.showModal()}
-          aria-label="Görseli büyüt"
+          aria-label={`Görseli büyüt: ${image.alt}`}
         >
           <img
             src={image.src}
@@ -56,6 +56,7 @@ export function CardImage({
       {!failed && (
         <dialog ref={dialog} className="figure-dialog" onClick={() => dialog.current?.close()}>
           <img src={image.src} alt={image.alt} crossOrigin="anonymous" referrerPolicy="no-referrer" />
+          {!hideCredit && <p className="figure-credit">{image.credit}, Wikimedia Commons</p>}
           <button type="button" className="btn btn-sm">
             Kapat
           </button>
@@ -81,7 +82,7 @@ export function StudyFigure({
   const [failed, setFailed] = useState(false);
   if (failed && veiled) return null;
   return (
-    <div className="study-figure" data-veiled={veiled}>
+    <div className="study-figure" data-veiled={veiled} data-answered={!hideCredit}>
       {!failed && (
         <img
           className="figure-haze"

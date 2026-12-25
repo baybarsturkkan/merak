@@ -2,8 +2,8 @@ import { inDays, pct } from '../app/format';
 import { formatDays, studyDay } from '../lib/dates';
 import { recallNow, type FSRS, type Preview } from '../lib/srs';
 import type { CardState } from '../lib/state';
+import { useNarrow } from './media';
 
-const W = 520;
 const H = 132;
 const PAD = { l: 38, r: 12, t: 12, b: 24 };
 const FLOOR = 0.75;
@@ -21,6 +21,8 @@ export function WhyInterval({
   now: Date;
   previews: Record<1 | 2 | 3 | 4, Preview>;
 }) {
+  // Telefonda çizim küçülmez, daralır: yazılar okunur kalsın
+  const W = useNarrow() ? 320 : 520;
   const target = Number(scheduler.parameters.request_retention);
   const span = Math.max(4, previews[4].days * 1.25);
   const x = (d: number) => PAD.l + (d / span) * (W - PAD.l - PAD.r);

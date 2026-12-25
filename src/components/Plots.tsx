@@ -82,6 +82,11 @@ export function DayStars({ days }: { days: Days }) {
   const most = Math.max(1, ...all.map((d) => d.stars.length));
   const col = (width - HOLE) / all.length - 3;
   const size = dotSize(col, most);
+  /**
+   * Altı günde bir tarih yazılır. Dar ekranda yazı sütundan geniştir: ortadaki “bugün”e ve kenara değmesin,
+   * bugünün yıldızları da dünün tarihinin üstünde durmasın diye dördüncü günden başlanır
+   */
+  const ticked = (away: number) => away > 0 && away % 6 === (col < 20 ? 4 : 1);
   /** Dar ekranda sayılar birbirine girmesin: yalnızca iki yanın en kalabalık günü ve bugün yazılır */
   const counted = (list: Days['past'], i: number, today: boolean) =>
     col >= 20 || today || i === list.reduce((m, d, k) => (d.stars.length > list[m].stars.length ? k : m), 0);
@@ -111,9 +116,8 @@ export function DayStars({ days }: { days: Days }) {
         <>
           <ol>
             {days.past.map((d, i) => {
-              const today = i === days.past.length - 1;
-              const tick = !today && (days.past.length - 1 - i) % 6 === 1;
-              return column(d, today ? 'bugün' : shortDate(d.date), tick, counted(days.past, i, false), 'çalışıldı');
+              const away = days.past.length - 1 - i;
+              return column(d, away ? shortDate(d.date) : 'bugün', ticked(away), counted(days.past, i, false), 'çalışıldı');
             })}
           </ol>
           <span className="days-now">
@@ -125,7 +129,7 @@ export function DayStars({ days }: { days: Days }) {
               column(
                 d,
                 i === 0 ? 'bugün' : i === 1 ? 'yarın' : shortDate(d.date),
-                i % 6 === 1,
+                ticked(i),
                 counted(days.next, i, i === 0),
                 'sırada',
               ),

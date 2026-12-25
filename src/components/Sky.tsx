@@ -13,6 +13,7 @@ import { DOMAIN_LABELS, type Domain } from '../lib/schema';
 import type { CardState } from '../lib/state';
 import { isDue, recallNow, type FSRS } from '../lib/srs';
 import {
+  crowding,
   orbitLayout,
   project,
   recallRadius,
@@ -46,6 +47,13 @@ const SPIN = (Math.PI * 2) / 540_000;
 const OUT_MAX = 8;
 /** Karadelik tuvalinin kenarı: diskin yarıçapının kaç katı (ışıma da sığsın) */
 const HOLE_BOX = 3.4;
+/** Yazıya bu kadar piksel kala yıldızlar kısılmaya başlar */
+const VEIL = 26;
+
+/** Alan adının denenecek yerleri: önce dışarıda ve ortada, yer yoksa az yana, sonra az içeri [halka, dilim kayması] */
+const NAME_SPOTS: ReadonlyArray<readonly [number, number]> = Array.from({ length: 10 }, (_, k) => RING.names - k * 0.03).flatMap(
+  (ring) => [0, 0.2, -0.2, 0.4, -0.4].map((turn) => [ring, turn] as const),
+);
 
 interface Star {
   id: string;
@@ -182,8 +190,13 @@ export function Sky({
   const placed = useRef(new Map<string, Projected>());
   const intro = useRef({ p: introPlayed && !from ? 1 : 0, start: 0 });
   const dirty = useRef(true);
-  /** Sahnenin üstünde duran yazıların kapladığı yerler */
+  /** Sahnenin üstünde duran yazıların kapladığı yerler: alan adları buraya konmaz */
   const keepOut = useRef<Box[]>([]);
+  /** Aynı yazıların satır satır yerleri: yıldızlar burada kısılır */
+  const lines = useRef<Box[]>([]);
+  /** Alan adlarının seçilmiş yeri; yazılar yıldızlar kıpırdadıkça oradan oraya sıçramasın */
+  const nameAt = useRef(new Map<Domain, number>());
+  const namesReviewed = useRef(0);
   const busy = useRef(false);
   busy.current = !!hover || !!selected;
 
@@ -192,21 +205,39 @@ export function Sky({
     if (!el) return;
     const over = [...(el.parentElement?.children ?? [])].filter((x) => x !== el);
     const measure = () => {
-      setBox({ w: el.clientWidth, h: el.clientHeight });
+      const [w, h] = [el.clientWidth, el.clientHeight];
+      setBox((old) => (old.w === w && old.h === h ? old : { w, h }));
       const b = el.getBoundingClientRect();
       const cx = b.left + b.width / 2;
       const cy = b.top + b.height / 2;
-      keepOut.current = over
-        .flatMap((x) => [...x.children])
-        .map((x) => x.getBoundingClientRect())
-        .filter((r) => r.bottom > b.top && r.top < b.bottom)
-        .map((r) => [r.left - cx - 8, r.top - cy - 6, r.right - cx + 8, r.bottom - cy + 6]);
+      const boxes = (rects: DOMRect[], dx: number, dy: number): Box[] =>
+        rects
+          .filter((r) => r.width > 0 && r.bottom > b.top && r.top < b.bottom)
+          .map((r) => [r.left - cx - dx, r.top - cy - dy, r.right - cx + dx, r.bottom - cy + dy]);
+      const blocks = over.flatMap((x) => [...x.children]);
+      keepOut.current = boxes(blocks.map((x) => x.getBoundingClientRect()), 22, 16);
+      const range = document.createRange();
+      lines.current = boxes(
+        blocks.flatMap((x) => {
+          range.selectNodeContents(x);
+          return [...range.getClientRects()];
+        }),
+        4,
+        0,
+      );
       dirty.current = true;
     };
     const ro = new ResizeObserver(measure);
+    const mo = new MutationObserver(measure);
     ro.observe(el);
-    over.forEach((x) => ro.observe(x));
-    return () => ro.disconnect();
+    for (const x of over) {
+      ro.observe(x);
+      mo.observe(x, { childList: true, characterData: true, subtree: true });
+    }
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -250,7 +281,15 @@ export function Sky({
     const { R, rs } = geo;
     const k = clamp(R / 460, 0.72, 1.15);
     const holeSize = Math.ceil(geo.out * rs * HOLE_BOX * dpr);
-    const line = recallRadius(target, geo.core);
+    const groupOf = (s: (typeof stars)[number]) => `${s.color}${s.due}`;
+    const groups = new Map<string, number[]>();
+    for (const s of stars) {
+      if (!s.learned) continue;
+      const list = groups.get(groupOf(s));
+      if (list) list.push(s.radius);
+      else groups.set(groupOf(s), [s.radius]);
+    }
+    const crowds = new Map([...groups].map(([key, radii]) => [key, crowding(radii, R, geo.flat)]));
     const camera = (): Camera => ({ flat: clamp(geo.flat + tilt.current, 0.2, 0.94), spin: spin.current, R, rs });
 
     const ellipse = (cam: Camera, r: number) => {
@@ -262,9 +301,18 @@ export function Sky({
       }
     };
 
+    /** Yazının arkasından geçen yıldız kısılır, sonra yeniden parlar: yazı hep okunur */
+    const hush = (x: number, y: number) => {
+      let near = VEIL;
+      for (const [left, top, right, bottom] of lines.current) {
+        near = Math.min(near, Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom)));
+      }
+      return 0.1 + (0.9 * near) / VEIL;
+    };
+
     const paint = (time: number, cam: Camera) => {
       const p = intro.current.p;
-      const ease = 1 - (1 - p) ** 3;
+      const open = 1 - (1 - p) ** 3;
       g.setTransform(dpr, 0, 0, dpr, (geo.w / 2) * dpr, (geo.h / 2) * dpr);
       g.clearRect(-geo.w / 2, -geo.h / 2, geo.w, geo.h);
 
@@ -283,14 +331,14 @@ export function Sky({
       }
 
       // Tekrar çizgisi: içine düşen yıldızın vakti gelmiştir
-      g.globalAlpha = 0.5 * ease;
+      g.globalAlpha = 0.5 * open;
       g.strokeStyle = '#ffc680';
       g.lineWidth = 1;
       g.setLineDash([3, 6]);
-      ellipse(cam, line);
+      ellipse(cam, RING.line);
       g.stroke();
       g.setLineDash([]);
-      g.globalAlpha = 0.13 * ease;
+      g.globalAlpha = 0.13 * open;
       g.strokeStyle = '#cfe0ff';
       ellipse(cam, RING.outer + 0.055);
       g.stroke();
@@ -299,8 +347,9 @@ export function Sky({
         .map((s) => {
           const c = live.current.get(s.id)!;
           // Açılışta yıldızlar karadeliğin çevresinden sarmal çizerek yerlerine gider
-          const r = c.r * (0.25 + 0.75 * ease);
-          return { s, c, r, a: s.orbit.angle - (1 - ease) * 1.6, p: project(cam, s.orbit.angle - (1 - ease) * 1.6, r, s.orbit.lift) };
+          const r = c.r * (0.25 + 0.75 * open);
+          const a = s.orbit.angle - (1 - open) * 1.6;
+          return { s, c, r, a, p: project(cam, a, r, s.orbit.lift) };
         })
         .sort((a, b) => b.p.depth - a.p.depth);
 
@@ -308,6 +357,7 @@ export function Sky({
       for (const { s, c, r, a, p: q } of items) {
         placed.current.set(s.id, q);
         const near = clamp(1.05 - q.depth * 0.42, 0.5, 1.4);
+        const ease = open * (s.id === selected ? 1 : hush(q.x, q.y));
         if (!s.learned) {
           g.globalAlpha = 0.5 * ease * clamp(near, 0.5, 1);
           g.fillStyle = s.color;
@@ -316,12 +366,13 @@ export function Sky({
           g.fill();
           continue;
         }
+        const crowd = crowds.get(groupOf(s)) ?? 1;
         // Yörünge izi
         g.strokeStyle = s.color;
         g.lineWidth = 1.1 * q.scale;
         let prev = q;
         for (let i = 1; i <= 6; i++) {
-          const t = project(cam, a - i * 0.028, r, s.orbit.lift);
+          const t = project(cam, a - i * 0.028 * crowd, r, s.orbit.lift);
           g.globalAlpha = (0.05 + 0.4 * c.g) * (1 - i / 7) * ease;
           g.beginPath();
           g.moveTo(prev.x, prev.y);
@@ -338,7 +389,7 @@ export function Sky({
           grad.addColorStop(1, 'rgba(255,90,40,0)');
           g.globalAlpha = (0.45 + 0.3 * beat) * ease;
           g.strokeStyle = grad;
-          g.lineWidth = (1.6 + s.size * 1.6) * k * q.scale;
+          g.lineWidth = (1.6 + s.size * 1.6) * k * (0.4 + 0.6 * crowd) * q.scale;
           g.lineCap = 'round';
           g.beginPath();
           g.moveTo(q.x, q.y);
@@ -346,7 +397,7 @@ export function Sky({
           g.stroke();
         }
         const lum = s.due ? c.g * (0.7 + 0.3 * beat) : c.g;
-        const halo = (13 + s.size * 20) * k * q.scale * (0.55 + lum * 0.7);
+        const halo = (13 + s.size * 20) * k * crowd * q.scale * (0.55 + lum * 0.7);
         g.globalCompositeOperation = 'lighter';
         g.globalAlpha = clamp((0.2 + lum * 0.8) * near, 0, 1) * ease;
         g.drawImage(sprites.get(s.color)!, q.x - halo, q.y - halo, halo * 2, halo * 2);
@@ -355,7 +406,7 @@ export function Sky({
           // Kalıcı bilgi: teleskopta görülen ışık haçı
           g.strokeStyle = '#ffffff';
           g.lineWidth = 0.9;
-          g.globalAlpha = lum * 0.6 * ease;
+          g.globalAlpha = lum * (0.3 + 0.3 * crowd) * ease;
           const arm = halo * 0.7;
           g.beginPath();
           g.moveTo(q.x - arm, q.y);
@@ -367,7 +418,7 @@ export function Sky({
         g.globalAlpha = (0.55 + lum * 0.45) * ease;
         g.fillStyle = lum > 0.35 ? '#ffffff' : s.color;
         g.beginPath();
-        g.arc(q.x, q.y, (1.9 + s.size * 2.3) * k * q.scale, 0, 7);
+        g.arc(q.x, q.y, (1.9 + s.size * 2.3) * k * (0.7 + 0.3 * crowd) * q.scale, 0, 7);
         g.fill();
         if (spotlight?.has(s.id)) {
           const u = reduced ? 0.35 : (time / 2600 + s.orbit.spread) % 1;
@@ -381,26 +432,46 @@ export function Sky({
         }
       }
 
-      // Alan adları: kuşağın dışında, hep yatay; köşelerdeki yazılara rastlarsa içeri çekilir
+      // Alan adları: kuşağın dışında, hep yatay; köşelerdeki yazılara rastlamayan, en az yıldız örten yerde
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       const taken = keepOut.current.slice();
+      const points = [...placed.current.values()];
+      const review = reduced || Math.abs(time - namesReviewed.current) > 600;
+      if (review) namesReviewed.current = time;
       SKY_ORDER.forEach((d, i) => {
-        for (let ring: number = RING.names; ring > 0.72; ring -= 0.03) {
-          const q = project(cam, (i + 0.5) * SECTOR, ring);
+        const spotAt = (n: number) => {
+          const [ring, turn] = NAME_SPOTS[n];
+          const q = project(cam, (i + 0.5 + turn) * SECTOR, ring);
           const size = (geo.small ? 13.5 : 17 * k) * clamp(q.scale, 0.9, 1.1);
           g.font = `600 ${size}px "Alegreya Variable", serif`;
           const w = g.measureText(DOMAIN_LABELS[d]).width / 2 + 6;
-          const x = clamp(q.x, -geo.w / 2 + w, geo.w / 2 - w);
+          const edge = w + (geo.small ? 0 : 14);
+          const x = clamp(q.x, -geo.w / 2 + edge, geo.w / 2 - edge);
           const y = clamp(q.y, -geo.h / 2 + 12, geo.h / 2 - 12);
           const box: Box = [x - w, y - size * 0.6, x + w, y + size * 0.6];
-          if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
-          taken.push(box);
-          g.globalAlpha = clamp(0.95 - q.depth * 0.25, 0.65, 1) * ease;
-          g.fillStyle = SKY_COLORS[d];
-          g.fillText(DOMAIN_LABELS[d], x, y);
-          break;
+          if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return null;
+          const over = points.filter((p) => p.x > box[0] && p.x < box[2] && p.y > box[1] && p.y < box[3]).length;
+          return { n, x, y, box, over, font: g.font, depth: q.depth };
+        };
+        const kept = nameAt.current.get(d);
+        let spot = kept === undefined ? null : spotAt(kept);
+        if (!spot || (review && spot.over > 1)) {
+          let limit = spot ? spot.over - 1 : Infinity;
+          for (let n = 0; n < NAME_SPOTS.length && limit > 0; n++) {
+            const other = spotAt(n);
+            if (!other || other.over >= limit) continue;
+            spot = other;
+            limit = other.over;
+          }
         }
+        if (!spot) return;
+        nameAt.current.set(d, spot.n);
+        taken.push(spot.box);
+        g.font = spot.font;
+        g.globalAlpha = clamp(0.95 - spot.depth * 0.25, 0.65, 1) * open;
+        g.fillStyle = SKY_COLORS[d];
+        g.fillText(DOMAIN_LABELS[d], spot.x, spot.y);
       });
 
       const sel = selected ? placed.current.get(selected) : undefined;
@@ -421,7 +492,7 @@ export function Sky({
       live.current.set(
         s.id,
         old !== undefined && s.learned && !reduced
-          ? { r: old > 0 ? recallRadius(old, geo.core) : RING.dust[0], g: glowOf(old) }
+          ? { r: old > 0 ? recallRadius(old, geo.core, target) : RING.dust[0], g: glowOf(old) }
           : { r: s.radius, g: s.glow },
       );
     }
@@ -429,7 +500,7 @@ export function Sky({
     let raf = 0;
     let last = 0;
     let visible = true;
-    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
+    const io = new IntersectionObserver((es) => (visible = es.at(-1)!.isIntersecting));
     io.observe(cv);
 
     const frame = (time: number) => {
@@ -581,7 +652,7 @@ export function Sky({
         className="stars"
         tabIndex={0}
         role="application"
-        aria-label={`Bilgi gökyüzü: ${stars.length} yıldızdan ${learned} tanesi yörüngede, ${stars.filter((s) => s.due).length} tanesi karadeliğe düşüyor. Ok tuşlarıyla yıldızlar arasında gez.`}
+        aria-label={`Bilgi gökyüzü: ${stars.length} yıldızdan ${learned} tanesi doğdu, ${stars.filter((s) => s.due).length} tanesi karadeliğe düşüyor. Ok tuşlarıyla yıldızlar arasında gez.`}
         style={{ cursor: hover ? 'pointer' : 'grab' }}
         onPointerDown={onDown}
         onPointerMove={onMove}
@@ -592,7 +663,11 @@ export function Sky({
       />
       {hovered && (
         <span className="sky-tip" style={{ left: hover.x, top: hover.y }}>
-          {hovered.isNew ? 'Henüz doğmadı' : (hovered.card.label ?? hovered.card.answer)}
+          {hovered.isNew
+            ? 'Henüz doğmadı'
+            : stars.find((s) => s.id === hover.id)?.due
+              ? 'Adını hatırlıyor musun?'
+              : (hovered.card.label ?? hovered.card.question)}
         </span>
       )}
       {children}

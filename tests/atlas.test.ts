@@ -17,7 +17,7 @@ import {
   whereRounds,
   whereScore,
 } from '../src/lib/games';
-import { cleanCode, makeCode, seal, unseal } from '../src/lib/pair';
+import { cleanCode, CODE_LENGTH, makeCode, seal, showCode, unseal } from '../src/lib/pair';
 import { firstAt, googleCalendarUrl, reminderIcs } from '../src/lib/reminder';
 import { mulberry32 } from '../src/lib/srs';
 import { derive } from '../src/lib/state';
@@ -128,10 +128,10 @@ describe('telefonu bağlama', () => {
   it('karekod yalnızca doğru kodla açılır ve token açıkta durmaz', async () => {
     const payload = { repo: 'ben/veri', token: 'deneme-belirteci', branch: 'main' };
     const code = makeCode();
-    expect(code).toMatch(/^[2-9A-HJKMNP-Z]{8}$/);
+    expect(code).toMatch(new RegExp(`^[2-9A-HJKMNP-Z]{${CODE_LENGTH}}$`));
     const text = await seal(payload, code);
     expect(text).not.toContain('deneme');
-    expect(await unseal(text, `${code.slice(0, 4).toLowerCase()} ${code.slice(4)}`)).toEqual(payload);
+    expect(await unseal(text, showCode(code).toLowerCase())).toEqual(payload);
     await expect(unseal(text, 'YANLISKD')).rejects.toThrow(/Kod uymadı/);
     await expect(unseal('https://ornek.com', code)).rejects.toThrow(/Merak/);
     expect(cleanCode(' ab-2 ')).toBe('AB2');

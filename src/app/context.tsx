@@ -10,10 +10,12 @@ import {
   type ReactNode,
 } from 'react';
 import type { AppEvent, EventInput, Guide } from '../lib/schema';
-import { derive, type Derived } from '../lib/state';
+import { derive, futureEvents, type Derived } from '../lib/state';
 import { isDue } from '../lib/srs';
 import {
   browserKV,
+  clearCache,
+  CONNECTION_KEY,
   createDataStore,
   deviceSlug,
   loadConnection,
@@ -38,6 +40,10 @@ interface AppState {
   record: (e: EventInput) => AppEvent | undefined;
   sync: () => Promise<void>;
   now: Date;
+  /** Bu cihazın saati yanlış: tekrar günleri de yanlış hesaplanır */
+  wrongClock: boolean;
+  /** Bozulan bağlantı az önce yenilendi; `waiting`: o sırada gönderilmeyi bekleyen kayıt sayısı */
+  renewed: { waiting: number } | null;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -61,18 +67,38 @@ function useNow(intervalMs: number): Date {
   return now;
 }
 
+/** Bağlantı ile onu kullanan eşitleyici birlikte değişir; yenisi eskisinin elindekileri devralır */
+function link(conn: Connection, previous?: SyncEngine | null): { conn: Connection; engine: SyncEngine | null } {
+  const store = createDataStore(conn);
+  return { conn, engine: store ? new SyncEngine(store, deviceSlug(conn), browserKV, previous) : null };
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [conn, setConnState] = useState<Connection>(loadConnection);
-  const engine = useMemo(() => {
-    const store = createDataStore(conn);
-    return store ? new SyncEngine(store, deviceSlug(conn), browserKV) : null;
-  }, [conn]);
+  const [{ conn, engine }, setLink] = useState(() => link(loadConnection()));
+  const change = useCallback((c: Connection) => setLink((old) => link(c, old.engine)), []);
+
+  // Başka sekmede token yenilendiyse onunla devam edilir; cihazdan çıkıldıysa burada da çıkılır
+  useEffect(() => {
+    const on = (e: StorageEvent) => {
+      if (e.key !== CONNECTION_KEY) return;
+      if (e.newValue !== null) return change(loadConnection());
+      // Süren eşitleme, öteki sekmenin az önce sildiği kartları ve kayıtları geri yazmasın
+      engine?.stop();
+      void clearCache().then(() => change(loadConnection()));
+    };
+    window.addEventListener('storage', on);
+    return () => window.removeEventListener('storage', on);
+  }, [engine, change]);
 
   const [ready, setReady] = useState(false);
+  /** Kayıt hep geçerli eşitleyiciye gider: eskisini tutan bir düğmeden gelse de */
+  const live = useRef(engine);
   useEffect(() => {
+    live.current = engine;
     if (!engine) return;
     let alive = true;
-    setReady(false);
+    // Token yenilendiyse veriler devralınmıştır: açık çalışma ekranı kapanıp baştan açılmasın
+    if (!engine.hasData()) setReady(false);
     void engine.init().then(() => {
       if (!alive) return;
       setReady(true);
@@ -80,6 +106,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       alive = false;
+      engine.stop();
     };
   }, [engine]);
 
@@ -107,36 +134,87 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const snapshot = useSyncExternalStore(subscribe, () => (engine ? engine.snapshot() : EMPTY));
   const status = useSyncExternalStore(subscribe, () => engine?.status ?? IDLE);
 
-  const data = useMemo(() => (ready ? derive(snapshot.cards, snapshot.events) : null), [snapshot, ready]);
+  // Derlemeden önceki bir tarih de saatin geri kaldığını gösterir: internet yokken GitHub’a sorulamaz
+  const wrongClock = !!status.wrongClock || Date.now() < __BUILT_AT__;
+
+  const [data, problems] = useMemo((): [Derived | null, string[]] => {
+    if (!ready) return [null, snapshot.problems];
+    const future = new Set(wrongClock ? [] : futureEvents(snapshot.events));
+    const events = future.size ? snapshot.events.filter((e) => !future.has(e)) : snapshot.events;
+    const late = [...future].map((e) => `${e.device}: kaydın tarihi gelecekte (${e.ts.slice(0, 10)}), sayılmadı`);
+    return [derive(snapshot.cards, events), late.length ? [...snapshot.problems, ...late] : snapshot.problems];
+  }, [snapshot, ready, wrongClock]);
+
+  // Bağlantı koptuysa ya da GitHub meşgulse kendiliğinden yeniden dene; aralık her seferinde uzar
+  const failures = useRef(0);
+  useEffect(() => {
+    if (!engine) return;
+    if (status.state === 'hazir') failures.current = 0;
+    if (status.state !== 'cevrimdisi' && status.state !== 'gecici') return;
+    const wait = Math.min(5 * 60_000, 20_000 * 2 ** failures.current);
+    failures.current++;
+    const t = setTimeout(() => {
+      if (document.visibilityState === 'visible') void engine.sync();
+    }, wait);
+    return () => clearTimeout(t);
+  }, [engine, status.state]);
+
+  // Tarayıcı yer açmak için önbelleği ve bekleyen cevapları silmesin (Firefox bunu soru penceresiyle sorar)
+  useEffect(() => {
+    if (!engine || /firefox/i.test(navigator.userAgent)) return;
+    void navigator.storage?.persist?.().catch(() => {});
+  }, [engine]);
+
+  // Depolama kapalıysa bekleyen cevaplar yalnızca bu sekmededir: kapatmadan önce tarayıcı sorsun
+  const atRisk = !!status.noStorage && status.pending > 0;
+  useEffect(() => {
+    if (!atRisk) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [atRisk]);
 
   // Kayıtlar biriktirilip gönderilir: 5 olunca hemen, değilse son kayıttan 15 sn sonra
   const pushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(pushTimer.current), [engine]);
-  const record = useCallback(
-    (e: EventInput) => {
-      if (!engine) return;
-      const saved = engine.record(e);
-      clearTimeout(pushTimer.current);
-      if (engine.status.pending >= 5) void engine.push();
-      else pushTimer.current = setTimeout(() => void engine.push(), PUSH_DELAY_MS);
-      return saved;
-    },
-    [engine],
-  );
-
-  const setConn = useCallback((c: Connection) => {
-    saveConnection(c);
-    setConnState(c);
+  const record = useCallback((e: EventInput) => {
+    const engine = live.current;
+    const saved = engine?.record(e);
+    if (!engine || !saved) return;
+    clearTimeout(pushTimer.current);
+    if (engine.status.pending >= 5) void engine.push();
+    else pushTimer.current = setTimeout(() => void engine.push(), PUSH_DELAY_MS);
+    return saved;
   }, []);
 
-  const now = useNow(60_000);
-
-  // Ana ekrana eklenen uygulamanın simgesinde sönen yıldız sayısı
+  const [renewed, setRenewed] = useState<AppState['renewed']>(null);
+  const setConn = useCallback(
+    (c: Connection) => {
+      const { stuck, pending } = live.current?.status ?? IDLE;
+      if (stuck) setRenewed({ waiting: pending });
+      saveConnection(c);
+      change(c);
+    },
+    [change],
+  );
+  // Yenilendiği ana sayfada bir kez söylenir; oradan ayrılınca biter
   useEffect(() => {
-    if (!data || !('setAppBadge' in navigator)) return;
-    const due = data.states.filter((s) => isDue(s, now)).length;
+    if (!renewed) return;
+    const off = () => /^#\/?(bugun)?$/.test(window.location.hash) || setRenewed(null);
+    window.addEventListener('hashchange', off);
+    return () => window.removeEventListener('hashchange', off);
+  }, [renewed]);
+
+  const tick = useNow(60_000);
+  // Yeni kayıt gelince saat de ilerler: az önce bilinemeyen kart ana sayfada hemen görünsün
+  const now = useMemo(() => new Date(), [tick, data]);
+
+  // Ana ekrana eklenen uygulamanın simgesinde sönen yıldız sayısı; cihazdan çıkılınca kalkar
+  useEffect(() => {
+    if (!('setAppBadge' in navigator) || (engine && !data)) return;
+    const due = engine && data ? data.states.filter((s) => isDue(s, now)).length : 0;
     void (due > 0 ? navigator.setAppBadge(due) : navigator.clearAppBadge()).catch(() => {});
-  }, [data, now]);
+  }, [engine, data, now]);
 
   const value: AppState = {
     conn,
@@ -146,11 +224,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     loading: ready && snapshot.cards.length === 0 && status.state === 'senkron',
     status,
     data,
-    problems: snapshot.problems,
+    problems,
     guides: snapshot.guides,
     record,
     sync: () => engine?.sync() ?? Promise.resolve(),
     now,
+    wrongClock,
+    renewed,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

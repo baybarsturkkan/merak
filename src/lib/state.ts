@@ -84,6 +84,15 @@ export function sortEvents(events: AppEvent[]): AppEvent[] {
   return [...unique.values()].sort((a, b) => cmp(a.ts, b.ts) || cmp(a.id, b.id));
 }
 
+/**
+ * Saati ileri bir cihazın yazdığı, tarihi gelecekte kalan kayıtlar: sayılırsa kart yıllar sonrasına atılır.
+ * Bu cihazın saati geri kaldıysa sorulmamalı: o zaman doğru kayıtlar da “gelecekte” görünür.
+ */
+export function futureEvents(events: readonly AppEvent[], now = Date.now()): AppEvent[] {
+  const limit = new Date(now + 36 * 3600_000).toISOString();
+  return events.filter((e) => e.ts > limit);
+}
+
 /** Kartlar + olay günlüğü → uygulamanın tüm durumu */
 export function derive(cards: Card[], events: AppEvent[]): Derived {
   const sorted = sortEvents(events);

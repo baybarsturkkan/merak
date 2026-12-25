@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../app/context';
+import { bringIntoView } from '../app/focus';
 import { go } from '../app/router';
 import { num } from '../app/format';
 import { eraT, eraWindow, eraYear, gapYears, midYear, whenText, yearText } from '../lib/atlas';
@@ -8,11 +9,14 @@ import type { CardState, Derived } from '../lib/state';
 import { isDue, recallNow } from '../lib/srs';
 import { Globe, type GlobePoint } from '../components/Globe';
 import { StarCard } from '../components/StarCard';
-import { useReducedMotion } from '../components/media';
+import { preloadImages } from '../components/CardImage';
+import { isWide, useReducedMotion } from '../components/media';
 import { IconPause, IconPlay } from '../components/Icons';
 
 const TICKS = [-3000, -500, 500, 1500, 1800, 1900, 1950, 2000];
-const STOP_MS = 5200;
+
+/** Durak, yazısı okunacak kadar sürer: kürenin uçuşu, sonra sözcük başına 0,28 saniye (dakikada yaklaşık 215 sözcük) */
+const stopMs = ({ card }: CardState) => 2500 + 280 * `${card.label} ${card.why}`.split(/\s+/).length;
 
 export default function Atlas() {
   const { data, loading } = useApp();
@@ -26,7 +30,10 @@ function AtlasView({ data }: { data: Derived }) {
   /** null: bütün çağlar */
   const [year, setYear] = useState<number | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [playing, setPlaying] = useState(false);
+  /** Zaman yolculuğu: durdurulunca durak ekranda kalır, okunur; küreye, yıla ya da “Kapat”a dokununca biter */
+  const [tour, setTour] = useState<'gidiyor' | 'durdu' | null>(null);
+  const playing = tour === 'gidiyor';
+  const top = useRef<HTMLElement>(null);
 
   const active = useMemo(() => data.states.filter((s) => !s.suspended), [data.states]);
   const dated = useMemo(
@@ -70,34 +77,43 @@ function AtlasView({ data }: { data: Derived }) {
     const s = id ? data.byId.get(id) : undefined;
     if (s?.card.when && !s.isNew) setYear(midYear(s.card.when));
   };
+  /** Yolculuk biter; seçili yıldız da kalkar */
+  const leave = (y: number | null = year) => {
+    setTour(null);
+    setSelected(null);
+    setYear(y);
+  };
 
   // Zaman yolculuğu: yanan yıldızları en eskiden yeniye gez
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stopIndex = stops.findIndex((s) => s.card.id === selected);
+  const next = stopIndex < 0 ? undefined : stops[stopIndex + 1];
+  const nextId = next?.card.id;
   useEffect(() => {
     if (!playing) return;
-    const i = stops.findIndex((s) => s.card.id === selected);
-    timer.current = setTimeout(() => {
-      const next = stops[i + 1];
-      if (next) select(next.card.id);
-      else setPlaying(false);
-    }, STOP_MS);
-    return () => clearTimeout(timer.current);
-  }, [playing, selected, stops]);
+    if (next?.card.image) preloadImages([next.card.image.src]);
+    const here = stops[stopIndex];
+    const timer = setTimeout(() => (nextId ? select(nextId) : setTour('durdu')), here ? stopMs(here) : 0);
+    return () => clearTimeout(timer);
+  }, [playing, selected, nextId]);
+
+  // Telefonda küre küçülür, durağın yazısı altına gelir: ikisi birden görünsün
+  useEffect(() => {
+    if (playing && !isWide()) bringIntoView(top.current, 'start');
+  }, [playing]);
 
   const togglePlay = () => {
-    if (playing) return setPlaying(false);
-    const i = stops.findIndex((s) => s.card.id === selected);
-    if (i < 0 || i === stops.length - 1) select(stops[0].card.id);
-    setPlaying(true);
+    if (playing) return setTour('durdu');
+    if (!next) select(stops[0].card.id);
+    setTour('gidiyor');
   };
 
   const lit = placed.filter((s) => !s.isNew).length;
-  const stopIndex = stops.findIndex((s) => s.card.id === selected);
   const focus = star?.card.where ? { lat: star.card.where.lat, lon: star.card.where.lon, zoom: 1.7 } : null;
 
   return (
-    <div className="page wide atlas">
-      <section className="atlas-top">
+    <div className={`page wide atlas${tour ? ' touring' : ''}`}>
+      {/* Menüden gelenin odağı buraya düşer: sıradaki durak küredir, atlanmaz */}
+      <section ref={top} className="atlas-top" aria-label="Atlas, dünya küresi" data-start>
         <Globe
           points={points}
           selected={selected}
@@ -105,26 +121,23 @@ function AtlasView({ data }: { data: Derived }) {
           focus={focus}
           spin
           onSelect={(id) => {
-            setPlaying(false);
+            setTour(null);
             select(id);
           }}
-          ariaLabel={`Dünya küresi: ${placed.length} yerden ${lit} tanesi yanıyor. Aynı kartlar aşağıdaki zaman çizelgesinde ve listede de var.`}
+          ariaLabel={`Dünya küresi: ${placed.length} yerden ${lit} tanesi yanıyor. Ok tuşlarıyla çevir, artı ve eksiyle yakınlaştır, Enter ile ortaya en yakın ışığı seç. Aynı kartlar aşağıdaki zaman çizelgesinde de var.`}
         />
 
         <div className="atlas-side">
           {star ? (
             <StarCard
-              key={star.card.id}
               state={star}
               recall={recallNow(star, data.scheduler, now)}
               target={data.settings.retention}
               due={isDue(star, now)}
               now={now}
-              big={playing}
-              onClose={() => {
-                setPlaying(false);
-                setSelected(null);
-              }}
+              big={!!tour}
+              named
+              onClose={() => leave()}
             />
           ) : year === null ? (
             <header className="home-head">
@@ -148,22 +161,20 @@ function AtlasView({ data }: { data: Derived }) {
             <div className="row">
               <button type="button" className="btn btn-primary" onClick={togglePlay}>
                 {playing ? <IconPause width={20} height={20} /> : <IconPlay width={20} height={20} />}
-                {playing ? 'Durdur' : 'Zaman yolculuğu'}
+                {playing ? 'Durdur' : tour && next ? 'Sürdür' : 'Zaman yolculuğu'}
               </button>
+              {tour && nextId && (
+                <button type="button" className="btn" onClick={() => select(nextId)}>
+                  Sonraki
+                </button>
+              )}
               {stopIndex >= 0 && (
                 <span className="muted">
                   {stopIndex + 1}. durak, toplam {stops.length}
                 </span>
               )}
               {(year !== null || star) && !playing && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    setSelected(null);
-                    setYear(null);
-                  }}
-                >
+                <button type="button" className="btn btn-ghost" onClick={() => leave(null)}>
                   Bütün çağlar
                 </button>
               )}
@@ -172,7 +183,7 @@ function AtlasView({ data }: { data: Derived }) {
             <p className="muted">Birkaç yıldız yakınca burada zaman yolculuğuna çıkabilirsin.</p>
           )}
 
-          {year !== null && !playing && around.length > 0 && (
+          {year !== null && !tour && around.length > 0 && (
             <ul className="around">
               {around.map((s) => (
                 <li key={s.card.id}>
@@ -205,11 +216,7 @@ function AtlasView({ data }: { data: Derived }) {
         span={span}
         selected={selected}
         smooth={playing && !reduced}
-        onYear={(y) => {
-          setPlaying(false);
-          setSelected(null);
-          setYear(y);
-        }}
+        onYear={leave}
       />
 
       {lit === 0 && (
@@ -220,6 +227,10 @@ function AtlasView({ data }: { data: Derived }) {
     </div>
   );
 }
+
+/** Kaydırıcının sağ ucu: orada tek bir yıl değil, bütün çağlar görünür */
+const LATEST = 1000;
+const yearAt = (pos: number) => eraYear(pos / LATEST);
 
 function Timeline({
   dated,
@@ -234,8 +245,19 @@ function Timeline({
   span: number;
   selected: string | null;
   smooth: boolean;
-  onYear: (y: number) => void;
+  onYear: (y: number | null) => void;
 }) {
+  /** Kaydırıcının kendi yeri. Yıldan geri hesaplansa yuvarlama yüzünden ok tuşu bazı yıllarda takılırdı */
+  const [pos, setPos] = useState(LATEST);
+  const at = year === null ? LATEST : yearAt(pos) === year ? pos : Math.round(eraT(year) * LATEST);
+  const move = (to: number) => {
+    // Yakın yıllarda iki adım aynı yıla düşer: ok tuşunun her basışı yılı değiştirsin
+    let p = to;
+    while (p > 0 && p < LATEST && yearAt(p) === year) p += Math.sign(to - at);
+    setPos(p);
+    onYear(p === LATEST ? null : yearAt(p));
+  };
+
   /** Aynı döneme düşen kartlar üst üste yığılır */
   const dots = useMemo(() => {
     const bins = new Map<number, number>();
@@ -271,9 +293,9 @@ function Timeline({
         <input
           type="range"
           min={0}
-          max={1000}
-          value={year === null ? 1000 : Math.round(eraT(year) * 1000)}
-          onChange={(e) => onYear(eraYear(Number(e.target.value) / 1000))}
+          max={LATEST}
+          value={at}
+          onChange={(e) => move(Number(e.target.value))}
           aria-label="Yıl seç"
           aria-valuetext={year === null ? 'bütün çağlar' : yearText(year)}
         />

@@ -30,7 +30,7 @@ Bilimsel bulgulara dayalı, ücretsiz bir genel kültür uygulaması. Bildikleri
 | Benzer seçenekleri elemek yanlışların nedenini de hatırlatıyor | Karıştırılanlar için “hangisi?” kartları |
 | Okurken gelen “biliyorum” hissi yanıltıyor | İstatistikte gerçek hatırlama oranı ve güvenin sonuçla karşılaştırması |
 
-Kart bağlamı, oturumun 30 kart olması ve yeni kart oranları ise tasarım seçimi; araştırmadan gelen sayılar değil.
+Kart bağlamı, oturumun 30, kısa turun 10 kart olması ve yeni kart oranları ise tasarım seçimi; araştırmadan gelen sayılar değil.
 
 ## Nasıl çalışıyor?
 
@@ -45,14 +45,16 @@ merak-veri   (özel depo)          kartlar/, rehber/ ve kayit/ (tekrar geçmişi
 
 ## Bir cihazı bağlamak (bir kez)
 
-1. GitHub’da [yeni fine-grained token](https://github.com/settings/personal-access-tokens/new) oluştur:
+1. GitHub’da [yeni fine-grained token](https://github.com/settings/personal-access-tokens/new?name=Merak&expires_in=366&contents=write) oluştur (bağlantı adı, bir yıllık süreyi ve izni dolu getirir):
    - **Repository access:** Only select repositories → `merak-veri`
    - **Permissions → Contents:** Read and write
 2. Uygulamayı aç, token’ı yapıştır, cihaza bir ad ver (ör. bilgisayar).
-3. Diğer cihazlar için token kopyalama: bağlı bilgisayarda Ayarlar → “Karekod göster”; telefonda “Karekodu tara” ve ekrandaki 8 karakterlik kodu yaz.
-4. Telefonda: Safari’de Paylaş → “Ana Ekrana Ekle”; Android Chrome’da ⋮ → “Uygulamayı yükle”.
+3. Diğer cihazlar için token kopyalama: bağlı cihazda Ayarlar → “Karekod göster”, telefonda “Karekodu tara”. Sonra bağlı cihazda “Okudu, kodu göster”e bas ve çıkan 10 karakterlik kodu telefona yaz.
+4. Telefonda: Safari’de Paylaş → “Ana Ekrana Ekle”; Android Chrome’da ⋮ → “Uygulamayı yükle”. iPhone’da önce ana ekrana ekle, sonra oradan açıp bağla: Safari’nin verisi ayrıdır ve uzun süre açılmazsa silinir.
 
-Token yalnızca bağladığın cihazlarda saklanır ve yalnızca api.github.com’a gönderilir. Karekodun içindeki bilgi, yanındaki kodla şifrelidir. Cihaz kaybolursa token’ı GitHub’dan sil.
+Token yalnızca bağladığın cihazlarda saklanır ve yalnızca api.github.com’a gönderilir. Karekodun içindeki bilgi, ardından gösterilen kodla şifrelidir; ikisi aynı anda görünmez. Cihaz kaybolursa token’ı GitHub’dan sil; başkasının cihazında işin bitince Ayarlar → “Bu cihazdan çık”.
+
+Token’ın süresi dolunca ana sayfa söyler. O arada verdiğin cevaplar cihazda bekler; Ayarlar’dan yenileyince gönderilir.
 
 ## Claude Code ile kart üretmek
 
@@ -75,6 +77,7 @@ git clone https://github.com/baybarsturkkan/merak-veri veri
 npm run dev        # http://localhost:5173 — yerel veri/ klasörüyle, token gerekmez
 npm run deneme     # http://localhost:5174 — verinin kopyasıyla; gerçek ilerlemeye yazmaz
 npm test
+npm run uctan      # uçtan uca testler: üretim derlemesi + sahte GitHub + gerçek Chrome
 npm run kontrol    # kart dosyalarını denetler
 npm run ozet       # merak, bekleyen okumalar, hatalı kartlar
 ```

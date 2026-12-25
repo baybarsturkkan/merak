@@ -195,18 +195,19 @@ export const EVIDENCE: Evidence[] = [
   {
     id: 'sira',
     strength: 'secim',
-    rule: 'Birikme varsa en çok unuttuğun kart önce geliyor',
+    rule: 'Birikme varsa önce emin olup yanıldığın ve yarım kalan kartlar, sonra en çok unuttuğun kart geliyor',
     finding:
-      'Bu uygulamanın kurallarıyla, 237 kartla, uzun bir aradan sonraki dönüşü dört ayrı sırayla denedik. Az çalışılan günlerde en çok bilgiyi bu sıra kurtardı, çok çalışılan günlerde sıralar eşitlendi.',
-    limit: 'On binlerce kartlık destelerde başka sıralar daha verimli olabilir.',
+      'Uzun bir aradan sonraki dönüşü bu uygulamanın kurallarıyla, 237 kartla bilgisayarda canlandırdık. Az çalışılan günlerde en çok bilgiyi, en çok unutulandan başlamak kurtardı; çok çalışılan günlerde sıralar eşitlendi. Yanıldıklarını öne almak ilk iki haftada en çok 0,7 puan geriden getirdi, iki ay sonunda fark kalmadı. Karşılığında “ertesi gün yoklama” birikme varken de tutuluyor.',
+    limit:
+      'Benzetim, hafızanın tam da hesabın dediği gibi işlediğini varsayıyor; gerçek kişilerle denenmedi. On binlerce kartlık destelerde başka sıralar daha verimli olabilir.',
     sources: [],
   },
   {
     id: 'oturum',
     strength: 'secim',
-    rule: 'Oturum 30 kart; birikme bitmeden yeni kart yok; bilemediğin kart 8 kart sonra dönüyor',
+    rule: 'Oturum 30, kısa tur 10 kart; birikme bitmeden yeni kart yok; bilemediğin kart 8 kart sonra dönüyor',
     finding:
-      '30 kart yaklaşık yarım saat sürüyor ve uzun bir aradan sonra yılmamanı sağlıyor. Araya kart girmesi, zor hatırlamanın daha çok işe yaradığı bulgusuna uyuyor; sayının kendisi araştırmadan gelmiyor.',
+      '30 kart tek oturumda biter ve uzun bir aradan sonra yılmamanı sağlar. Araya kart girmesi, zor hatırlamanın daha çok işe yaradığı bulgusuna uyuyor; sayıların kendisi araştırmadan gelmiyor.',
     sources: [{ label: 'Pyc ve Rawson, 2009', ref: '10.1016/j.jml.2009.01.004' }],
   },
   {

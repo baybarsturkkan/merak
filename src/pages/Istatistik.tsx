@@ -12,6 +12,7 @@ import {
   MODEL_MIN,
   modelCheck,
   modelVerdict,
+  steadyRetention,
   streak,
   trueRetention,
 } from '../lib/stats';
@@ -29,6 +30,7 @@ export function Istatistik() {
   const target = data.settings.retention;
   const month = trueRetention(data.reviews, addDays(now, -30));
   const ever = trueRetention(data.reviews, new Date(0));
+  const steady = steadyRetention(data.reviews, now);
   const cal = calibration(data.reviews);
   const domains = domainBreakdown(data, now);
   const errors = confidentErrors(data.reviews, 12);
@@ -53,7 +55,7 @@ export function Istatistik() {
           </p>
           {ever.n > 0 && (
             <p>
-              Oranın {pct(month.n > 0 ? month.rate : ever.rate)}, hedefin {pct(target)}.{' '}
+              {steady.n === month.n ? 'Oranın' : 'Bütün cevaplarında oranın'} {pct(steady.rate)}, hedefin {pct(target)}.{' '}
               {days > 1
                 ? `${num(days)} gündür çalışıyorsun; tek boş gün seriyi bozmaz.`
                 : active > 0

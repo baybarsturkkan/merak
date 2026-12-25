@@ -1,6 +1,7 @@
 import type { AppEvent } from '../lib/schema';
 import {
   AuthError,
+  BusyError,
   NotFoundError,
   OfflineError,
   b64decode,
@@ -21,6 +22,30 @@ export interface GithubConfig {
 
 const API = 'https://api.github.com';
 
+/** Yanıt vermeyen istek sonraki eşitlemeleri kilitlemesin. Yazma, yavaş telefonda daha uzun sürebilir. */
+const TIMEOUT_MS = { read: 25_000, write: 60_000 } as const;
+
+/** GitHub, istek sınırını 403 ile de bildirir; bu, izin eksikliği değildir */
+async function isRateLimit(res: Response): Promise<boolean> {
+  if (res.status === 429) return true;
+  if (res.status !== 403) return false;
+  if (res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after')) return true;
+  const body = await res
+    .clone()
+    .text()
+    .catch(() => '');
+  return /rate limit/i.test(body);
+}
+
+/** Yarım kalan ya da GitHub'dan gelmeyen (ör. otel ağının giriş sayfası) yanıt, bağlantı sorunudur */
+async function readJson<T>(res: Response): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new OfflineError("GitHub'dan yanıt alınamadı");
+  }
+}
+
 function encodePath(p: string): string {
   return p.split('/').map(encodeURIComponent).join('/');
 }
@@ -29,15 +54,31 @@ function encodePath(p: string): string {
  * GitHub REST API üzerinden veri deposu.
  * Okuma: Git Trees (tek istekte tüm SHA'lar) + Blobs. Yazma: Contents API (PUT).
  */
+/**
+ * Cihaz saatinin kabaca kaç saniye saptığı; ayırt edilemiyorsa 0. GitHub’ın istek sınırı bir saatlik pencerelerle
+ * sıfırlanır: bildirdiği an, doğru bir saate göre şimdi ile bir saat sonrası arasında olmalıdır.
+ */
+export function clockSkew(reset: string | null, now: number): number {
+  const at = Number(reset);
+  if (!reset || !Number.isFinite(at)) return 0;
+  const s = now / 1000;
+  const slack = 300;
+  if (s > at + slack) return s - at;
+  if (s < at - 3600 - slack) return s - (at - 3600);
+  return 0;
+}
+
 export class GithubStore implements Store {
   readonly kind = 'github' as const;
   readonly id: string;
+  clockSkew = 0;
   private branch?: string;
   private fetcher: typeof fetch;
 
   constructor(
     private cfg: GithubConfig,
     fetcher?: typeof fetch,
+    private timeouts: { read: number; write: number } = TIMEOUT_MS,
   ) {
     this.id = `github:${cfg.repo.toLowerCase()}`;
     this.branch = cfg.branch;
@@ -50,6 +91,7 @@ export class GithubStore implements Store {
       res = await this.fetcher(`${API}/repos/${this.cfg.repo}${path}`, {
         ...init,
         cache: 'no-store',
+        signal: AbortSignal.timeout?.(init.method === 'PUT' ? this.timeouts.write : this.timeouts.read),
         headers: {
           Accept: 'application/vnd.github+json',
           Authorization: `Bearer ${this.cfg.token}`,
@@ -58,11 +100,15 @@ export class GithubStore implements Store {
         },
       });
     } catch {
-      throw new OfflineError("GitHub'a ulaşılamadı");
+      throw new OfflineError('GitHub’a ulaşılamadı');
     }
-    if (res.status === 401) throw new AuthError("Token geçersiz ya da süresi dolmuş. Ayarlar'dan yenile.");
-    if (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0') {
-      throw new Error('GitHub istek sınırına ulaşıldı, biraz sonra tekrar dene.');
+    this.clockSkew = clockSkew(res.headers.get('x-ratelimit-reset'), Date.now());
+    if (res.status === 401) throw new AuthError('Token geçersiz ya da süresi dolmuş.');
+    if (await isRateLimit(res)) {
+      throw new BusyError('GitHub istekleri kısa süreliğine sınırladı. Birazdan kendiliğinden yeniden denenecek.');
+    }
+    if (res.status >= 500) {
+      throw new BusyError(`GitHub şu an yanıt veremiyor (${res.status}). Birazdan kendiliğinden yeniden denenecek.`);
     }
     return res;
   }
@@ -74,7 +120,7 @@ export class GithubStore implements Store {
       throw new NotFoundError("Depo bulunamadı ya da token'ın bu depoya erişimi yok.");
     }
     if (!res.ok) throw new Error(`GitHub yanıtı: ${res.status}`);
-    const j = await res.json();
+    const j = await readJson<{ default_branch: string; private?: boolean; permissions?: { push?: boolean } }>(res);
     this.branch = j.default_branch;
     return {
       branch: j.default_branch,
@@ -100,14 +146,14 @@ export class GithubStore implements Store {
     }
     if (res.status === 409) return []; // boş depo
     if (!res.ok) throw new Error(`Dosya listesi alınamadı: ${res.status}`);
-    const j = (await res.json()) as { tree: Array<{ path: string; type: string; sha: string }> };
+    const j = await readJson<{ tree: Array<{ path: string; type: string; sha: string }> }>(res);
     return j.tree.filter((t) => t.type === 'blob' && isDataFile(t.path)).map((t) => ({ path: t.path, sha: t.sha }));
   }
 
   async read(file: RemoteFile): Promise<string> {
     const res = await this.api(`/git/blobs/${file.sha}`);
     if (!res.ok) throw new Error(`${file.path} okunamadı: ${res.status}`);
-    const j = (await res.json()) as { content: string; encoding: string };
+    const j = await readJson<{ content: string; encoding: string }>(res);
     return j.encoding === 'base64' ? b64decode(j.content) : j.content;
   }
 
@@ -116,7 +162,7 @@ export class GithubStore implements Store {
     const res = await this.api(`/contents/${encodePath(path)}?ref=${encodeURIComponent(branch)}`);
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`${path} okunamadı: ${res.status}`);
-    const j = (await res.json()) as { sha: string; content?: string; size: number };
+    const j = await readJson<{ sha: string; content?: string; size: number }>(res);
     // 1 MB üstü dosyalarda content boş gelir; blob üzerinden oku
     const content = j.content ? b64decode(j.content) : j.size ? await this.read({ path, sha: j.sha }) : '';
     return { sha: j.sha, content };
@@ -125,6 +171,7 @@ export class GithubStore implements Store {
   async append(path: string, events: AppEvent[], known?: FileContent): Promise<FileContent> {
     const branch = await this.getBranch();
     let current: FileContent | null | undefined = known;
+    let vanished = false;
     for (let attempt = 0; attempt < 4; attempt++) {
       if (current === undefined) current = await this.getFile(path);
       const before = current?.content ?? '';
@@ -142,18 +189,29 @@ export class GithubStore implements Store {
         }),
       });
       if (res.ok) {
-        const j = (await res.json()) as { content: { sha: string } };
+        const j = await readJson<{ content: { sha: string } }>(res);
         return { sha: j.content.sha, content: next };
       }
       if (res.status === 409 || res.status === 422) {
         current = undefined; // dosya değişmiş: yeniden oku, birleştir, tekrar dene
+        // İki cihaz aynı anda yazıyorsa aynı ritimde çarpışıp durmasınlar
+        await new Promise((r) => setTimeout(r, attempt * 400 * (0.5 + Math.random())));
         continue;
       }
-      if (res.status === 403 || res.status === 404) {
-        throw new AuthError("Token'ın bu depoya yazma izni yok (Contents: Read and write gerekli).");
+      if (res.status === 404) {
+        // Bildiğimiz dosya depodan silinmiş olabilir: bir kez de yeni dosya gibi denenir
+        if (current && !vanished) {
+          vanished = true;
+          current = undefined;
+          continue;
+        }
+        throw new NotFoundError('Depo ya da veri dalı bulunamadı. Ayarlar’da bağlantıyı yeniden kaydet; cevapların bu cihazda bekliyor.');
+      }
+      if (res.status === 403) {
+        throw new AuthError('Token’ın bu depoya yazma izni yok (Contents: Read and write gerekli).');
       }
       throw new Error(`Kayıt gönderilemedi: ${res.status}`);
     }
-    throw new Error('Kayıt dosyası art arda değişti, sonra tekrar denenecek.');
+    throw new BusyError('Kayıt dosyası art arda değişti. Birazdan kendiliğinden yeniden denenecek.');
   }
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app/context';
+import { bringIntoView } from '../app/focus';
 import { localDateKey, monthLabel, shortDate } from '../lib/dates';
 import { newId } from '../lib/dates';
 import { readingsPerWeek, readingsThisWeek } from '../lib/stats';
@@ -17,6 +18,14 @@ const KINDS: Array<{ v: Reading['kind']; label: string }> = [
 ];
 
 const kindLabel = (k: Reading['kind']) => KINDS.find((x) => x.v === k)?.label ?? k;
+
+/** Yalnızca web adresi tıklanır; eski kayıtta başka bir şey yazıyorsa düz yazı kalır */
+const isWeb = (url: string) => /^https?:\/\//i.test(url);
+/** “ornek.com/yazi” → “https://ornek.com/yazi” */
+const withScheme = (url: string) => {
+  const u = url.trim();
+  return !u || /^[a-z][a-z\d+.-]*:/i.test(u) ? u : `https://${u}`;
+};
 
 export function emptyDraft(): Reading {
   return { id: '', title: '', author: '', kind: 'makale', url: '', date: localDateKey(new Date()), notes: '' };
@@ -41,14 +50,26 @@ export function Okuma() {
   const [draft, setDraft] = useState<Reading | null>(null);
   const [blank] = useState(emptyDraft);
   const [open, setOpen] = useState<string | null>(null);
+  /** Boş günlükteki ilk forma yazılmaya başlandı: başka cihazdan okuma gelse de form kapanmasın */
+  const [writing, setWriting] = useState(false);
+  /** Form kapanınca odak kaydedilen okumaya geçer, ekran okuyucu da söyler */
+  const [saved, setSaved] = useState<{ id: string; text: string } | null>(null);
+  useEffect(() => {
+    if (saved) document.getElementById(saved.id)?.focus();
+  }, [saved]);
 
   if (!data) return null;
 
   const save = (r: Reading) => {
     const clean = cleanReading(r);
-    record({ type: 'okuma', reading: clean });
+    if (!record({ type: 'okuma', reading: clean })) {
+      alert('Bu okuma kaydedilemedi. Tarihi ve bağlantıyı kontrol et.');
+      return;
+    }
     setDraft(null);
+    setWriting(false);
     setOpen(clean.id);
+    setSaved({ id: clean.id, text: `“${clean.title}” ${r.id ? 'kaydedildi' : 'günlüğe eklendi'}.` });
   };
 
   const groups = new Map<string, ReadingView[]>();
@@ -64,7 +85,7 @@ export function Okuma() {
   const empty = data.readings.length === 0;
   const form = (d: Reading, first = false) => (
     // key: başka bir okumanın "Düzenle"sine basılınca form o okumayla yeniden kurulsun
-    <ReadingForm key={d.id || 'yeni'} draft={d} first={first} onCancel={first ? undefined : () => setDraft(null)} onSave={save} />
+    <ReadingForm key={d.id || 'yeni'} draft={d} first={first} onCancel={first ? undefined : () => (setDraft(null), setWriting(false))} onSave={save} />
   );
 
   return (
@@ -77,6 +98,9 @@ export function Okuma() {
         </p>
       }
     >
+      <p className="sr-only" role="status">
+        {saved?.text}
+      </p>
       <Part title="Bu hafta" note={<p>Haftalık hedefin {goal} okuma. Ayarlar’dan değiştirebilirsin.</p>}>
         <div className="week">
           <p className="lead">
@@ -88,7 +112,7 @@ export function Okuma() {
             ))}
           </span>
           {!empty && !draft && (
-            <button type="button" className="btn btn-primary" onClick={() => setDraft(emptyDraft())}>
+            <button type="button" className="btn btn-primary" data-focus onClick={() => setDraft(emptyDraft())}>
               Okuma ekle
             </button>
           )}
@@ -112,7 +136,7 @@ export function Okuma() {
         )}
       </Part>
 
-      {(adding || empty) && (
+      {(adding || empty || writing) && (
         <Part
           title={empty ? 'İlk okuman' : 'Yeni okuma'}
           note={
@@ -122,7 +146,7 @@ export function Okuma() {
             </p>
           }
         >
-          {form(adding ? draft : blank, empty)}
+          <div onInput={() => setWriting(true)}>{form(adding ? draft : blank, empty)}</div>
         </Part>
       )}
 
@@ -138,6 +162,7 @@ export function Okuma() {
                 <div key={r.id} className="list-item">
                   <button
                     type="button"
+                    id={r.id}
                     className="item-head"
                     aria-expanded={open === r.id}
                     onClick={() => setOpen(open === r.id ? null : r.id)}
@@ -159,6 +184,7 @@ export function Okuma() {
                       onDelete={() => {
                         if (confirm(`“${r.title}” günlükten silinsin mi? Kartları silinmez.`)) {
                           record({ type: 'okuma-sil', readingId: r.id });
+                          setSaved({ id: '', text: `“${r.title}” silindi.` });
                         }
                       }}
                     />
@@ -177,11 +203,14 @@ function ReadingDetail({ reading, onEdit, onDelete }: { reading: ReadingView; on
   const { data } = useApp();
   return (
     <div className="item-body">
-      {reading.url && (
-        <a href={reading.url} target="_blank" rel="noreferrer noopener" className="small">
-          {reading.url}
-        </a>
-      )}
+      {reading.url &&
+        (isWeb(reading.url) ? (
+          <a href={reading.url} target="_blank" rel="noreferrer noopener" className="small">
+            {reading.url}
+          </a>
+        ) : (
+          <p className="small">{reading.url}</p>
+        ))}
       {reading.notes ? <p style={{ whiteSpace: 'pre-wrap' }}>{reading.notes}</p> : <p className="muted small">Not yok.</p>}
       {reading.cardIds.length > 0 && (
         <div className="stack" style={{ gap: 6 }}>
@@ -223,7 +252,7 @@ export function ReadingForm({
   const formRef = useRef<HTMLFormElement>(null);
   // Açılan form ekranın dışında kalmasın
   useEffect(() => {
-    if (!first) formRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!first) bringIntoView(formRef.current);
   }, [first]);
   return (
     <form
@@ -251,7 +280,7 @@ export function ReadingForm({
         </label>
         <label className="field">
           Tarih
-          <input type="date" required value={r.date} onChange={(e) => set({ date: e.target.value })} />
+          <input type="date" required min="1900-01-01" max={localDateKey(new Date())} value={r.date} onChange={(e) => set({ date: e.target.value })} />
         </label>
       </div>
       <label className="field">
@@ -260,7 +289,16 @@ export function ReadingForm({
       </label>
       <label className="field">
         Bağlantı <span className="hint">isteğe bağlı; Claude Code sayfayı okuyabilir</span>
-        <input type="url" value={r.url ?? ''} onChange={(e) => set({ url: e.target.value })} placeholder="https://" />
+        <input
+          type="url"
+          value={r.url ?? ''}
+          onChange={(e) => set({ url: e.target.value })}
+          onBlur={() => set({ url: withScheme(r.url ?? '') })}
+          onKeyDown={(e) => e.key === 'Enter' && set({ url: withScheme(r.url ?? '') })}
+          pattern="https?://.+"
+          title="https:// ile başlayan bir web adresi"
+          placeholder="https://"
+        />
       </label>
       <label className="field">
         Aklında kalanlar

@@ -135,9 +135,16 @@ export function isDue(s: CardState, now: Date): boolean {
   return !s.isNew && !s.suspended && s.fsrs.due <= now;
 }
 
+/** Son denemede bilinemedi ve o zamandan beri bir kez olsun hatırlanmadı */
+const missed = (m: Memory) => m.state === State.Learning || m.state === State.Relearning;
+
+/**
+ * Bilinemeyen kartta cevabı az önce okumuş olmak hatırlamak sayılmaz (hesap o an %100 derdi):
+ * olasılık en erken ertesi güne göre verilir.
+ */
 function recallAt(f: FSRS, m: Memory, at: Date): number {
   if (!m.last) return 0;
-  return f.forgetting_curve(Math.max(0, studyDay(at) - studyDay(m.last)), m.stability);
+  return f.forgetting_curve(Math.max(missed(m) ? 1 : 0, studyDay(at) - studyDay(m.last)), m.stability);
 }
 
 /** Verilen anda hatırlama olasılığı (0–1); yıldızın parlaklığı ve karadeliğe uzaklığı */
@@ -273,34 +280,52 @@ export interface SessionOptions {
   domainCuriosity: Partial<Record<Domain, number>>;
   knownByLevel?: Record<1 | 2 | 3, number>;
   rng: () => number;
+  /** Turdaki en çok kart */
+  limit?: number;
 }
 
 /**
- * Bir turdaki en çok kart (yaklaşık yarım saat). Uzun bir aradan sonra yüzlerce kart tek oturuma
+ * Bir turdaki en çok kart (kart başına 25 saniyeyle 10–15 dakika). Uzun bir aradan sonra yüzlerce kart tek oturuma
  * yığılmasın; kalanlar sonraki tura kalır.
  */
 export const TOUR = 30;
 
+/** Vakit darsa ya da uzun bir aradan dönülüyorsa: başlaması kolay bir tur. Sayı bizim seçimimiz */
+export const SHORT_TOUR = 10;
+
 /** Bu turda kaç tekrar, kaç yeni kart var; tekrarlar bitmeden yeni kart eklenmez */
-export function tourSize(due: number, fresh: number): { reviews: number; fresh: number } {
-  const reviews = Math.min(due, TOUR);
-  return { reviews, fresh: Math.min(fresh, TOUR - reviews) };
+export function tourSize(due: number, fresh: number, limit = TOUR): { reviews: number; fresh: number } {
+  const reviews = Math.min(due, limit);
+  return { reviews, fresh: Math.min(fresh, limit - reviews) };
 }
 
 /**
- * Oturum: en çok unutulmuş tekrarlar + merak ağırlıklı yeni kartlar, alanlar karışık.
+ * Sözü verilmiş kart: son denemede bilinemedi (“sonraki turda”) ya da emin olunup yanıldı (“yarın yine”).
+ * Birikme varken de turda yeri ayrılır; yoksa daha çok unutulmuşların arkasında günlerce beklerdi.
+ */
+export function promised(m: Memory): boolean {
+  return missed(m) || (!!m.last && m.sureErrorDay === studyDay(m.last));
+}
+
+/**
+ * Oturum: sözü verilenler, en çok unutulmuş tekrarlar ve merak ağırlıklı yeni kartlar; alanlar karışık.
  * Sıra yalnızca birikme varken önemlidir. 237 kartla, 60 ve 180 gün aradan sonra dört sıra denendi:
  * az çalışılan günlerde en çok bilgiyi bu sıra korudu, günde 30 kartta fark kalmadı. On binlerce
  * kartlık destelerde başka sıralar daha verimli olabilir.
  */
 export function buildSession(states: CardState[], opts: SessionOptions): QueueItem[] {
+  const today = studyDay(opts.now);
   const all = states
     .filter((s) => isDue(s, opts.now))
-    .map((s) => ({ s, recall: recallNow(s, opts.scheduler, opts.now) }))
-    .sort((a, b) => a.recall - b.recall)
+    .map((s) => ({ s, recall: recallNow(s, opts.scheduler, opts.now), rank: promised(s.fsrs) ? 0 : 1 }))
+    .sort((a, b) => a.rank - b.rank || a.recall - b.recall)
     .map((x) => x.s);
-  const size = tourSize(all.length, opts.newRemaining);
-  const due = all.slice(0, size.reviews);
+  const size = tourSize(all.length, opts.newRemaining, opts.limit);
+  const picked = all.slice(0, size.reviews);
+  // Az önce bilinemeyen kart turun başında sorulursa hatırlama değil yankı olur: araya başka kartlar girsin
+  const hot = picked.filter((s) => studyDay(s.fsrs.last!) === today);
+  const rest = picked.filter((s) => studyDay(s.fsrs.last!) !== today);
+  const due = [...rest.slice(0, REQUEUE_GAP), ...hot, ...rest.slice(REQUEUE_GAP)];
   const fresh = pickNewCards(
     states.filter((s) => s.isNew && !s.suspended),
     size.fresh,

@@ -31,6 +31,18 @@ export function trueRetention(
   return rate(tries.length, tries.filter(recalled).length);
 }
 
+/** Son ayın oranına güvenmek için gereken en az deneme. Tasarım seçimi */
+const STEADY_MIN = 20;
+
+/**
+ * Tek cümlelik hatırlama oranı: son 30 günün. O günlerde deneme azsa bütün geçmişin; yoksa uzun bir aradan
+ * sonraki dört cevap, yılların oranını %82’den %50’ye indirmiş görünürdü.
+ */
+export function steadyRetention(reviews: ReviewEvent[], now: Date): Rate {
+  const month = trueRetention(reviews, addDays(now, -30));
+  return month.n >= STEADY_MIN ? month : trueRetention(reviews, new Date(0));
+}
+
 /** Kartın o çalışma günündeki ilk hatırlama denemeleri (dakikalar önce okunan cevabı tekrarlamak sayılmaz) */
 function realTries(reviews: ReviewEvent[]): ReviewEvent[] {
   const seen = new Set<string>();
@@ -202,6 +214,27 @@ export function streak(reviews: ReviewEvent[], now: Date): number {
     } else missed++;
   }
   return n;
+}
+
+/**
+ * Bugünden önceki son çalışma gününden bu yana geçen gün; öyle bir gün yoksa 0. Uzun aradan dönülen gün
+ * boyunca aynı kalır: ilk cevapla sıfırlansa ana düğme kısa turdan uzuna atlardı. `reviews` zaman sıralı olmalı
+ */
+export function daysAway(reviews: ReviewEvent[], now: Date): number {
+  const today = studyDay(now);
+  for (let i = reviews.length - 1; i >= 0; i--) {
+    const day = studyDay(new Date(reviews[i].ts));
+    if (day < today) return today - day;
+  }
+  return 0;
+}
+
+/** Bugün kaç ayrı kart görüldü. `reviews` zaman sıralı olmalı */
+export function seenToday(reviews: ReviewEvent[], now: Date): number {
+  const today = studyDay(now);
+  const ids = new Set<string>();
+  for (let i = reviews.length - 1; i >= 0 && studyDay(new Date(reviews[i].ts)) >= today; i--) ids.add(reviews[i].cardId);
+  return ids.size;
 }
 
 /** Son N günde kaç gün çalışıldı */

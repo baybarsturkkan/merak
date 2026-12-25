@@ -48,6 +48,9 @@ export function veriPlugin(dir = process.env.MERAK_VERI ?? 'veri'): Plugin {
           res.setHeader('Cache-Control', 'no-store');
           res.end(typeof body === 'string' ? body : JSON.stringify(body));
         };
+        // Sunucu açıkken gezilen başka bir site kayda satır yazamasın: istek bu sayfadan ve JSON olarak gelmeli
+        const origin = req.headers.origin;
+        if (origin && URL.parse(origin)?.host !== req.headers.host) return send(403, 'yabancı köken', 'text/plain');
         try {
           if (m[1] === 'list') return send(200, await listFiles());
           if (m[1] === 'file') {
@@ -56,6 +59,7 @@ export function veriPlugin(dir = process.env.MERAK_VERI ?? 'veri'): Plugin {
             return send(200, await fs.readFile(path.join(root, rel), 'utf8'), 'text/plain');
           }
           if (m[1] === 'append' && req.method === 'POST') {
+            if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return send(415, 'application/json gerekli', 'text/plain');
             let body = '';
             for await (const chunk of req) body += chunk;
             const { path: rel, events } = JSON.parse(body) as { path: string; events: AppEvent[] };

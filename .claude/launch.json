@@ -36,6 +36,18 @@
         "/merak/"
       ],
       "port": 4173
+    },
+    {
+      "name": "merak-lab",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "tsx",
+        "tools/lab/sunucu.ts",
+        "--port=4180",
+        "--dizin=.lab",
+        "--site=dist"
+      ],
+      "port": 4180
     }
   ]
 }

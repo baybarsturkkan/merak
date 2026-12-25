@@ -1,4 +1,4 @@
-import { createStore, get, set, update } from 'idb-keyval';
+import { clear, createStore, get, set, update } from 'idb-keyval';
 import { slugDevice } from '../lib/schema';
 import { GithubStore } from './github';
 import { LocalStore } from './local';
@@ -15,7 +15,8 @@ export interface Connection {
   useLocal?: boolean;
 }
 
-const KEY = 'merak.baglanti';
+export const CONNECTION_KEY = 'merak.baglanti';
+const KEY = CONNECTION_KEY;
 
 export const DEFAULT_REPO = 'baybarsturkkan/merak-veri';
 
@@ -37,7 +38,13 @@ export function loadConnection(): Connection {
   let conn = fallback;
   try {
     const raw = safeStorage()?.getItem(KEY);
-    if (raw) conn = { ...fallback, ...JSON.parse(raw) };
+    const saved = raw ? JSON.parse(raw) : null;
+    // Yarım ya da bozuk kayıt uygulamayı düşürmesin: yalnızca beklenen türdeki alanlar alınır
+    if (saved && typeof saved === 'object') {
+      conn = { ...fallback };
+      for (const k of ['repo', 'token', 'device', 'branch'] as const) if (typeof saved[k] === 'string') conn[k] = saved[k];
+      if (typeof saved.useLocal === 'boolean') conn.useLocal = saved.useLocal;
+    }
   } catch {
     /* bozuk kayıt: varsayılanla devam */
   }
@@ -76,6 +83,17 @@ export function createDataStore(c: Connection): Store | null {
 }
 
 const idb = createStore('merak', 'onbellek');
+
+/** Saklanan kartlar, kayıtlar ve bekleyen cevaplar bu tarayıcıdan silinir */
+export const clearCache = (): Promise<void> => clear(idb).catch(() => {});
+
+/** Cihazdan çıkış: token, kartlar, kayıtlar ve saklanan görseller bu tarayıcıdan silinir; GitHub’dakiler durur */
+export async function forgetDevice(): Promise<void> {
+  safeStorage()?.removeItem(KEY);
+  await clearCache();
+  if ('clearAppBadge' in navigator) await navigator.clearAppBadge().catch(() => {});
+  for (const name of ['gorseller', 'harita']) await globalThis.caches?.delete(name).catch(() => false);
+}
 
 export const browserKV: KV = {
   get: <T,>(key: string) => get<T>(key, idb),

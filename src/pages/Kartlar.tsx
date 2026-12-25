@@ -1,11 +1,11 @@
-import { useDeferredValue, useMemo, useState, type CSSProperties } from 'react';
+import { useDeferredValue, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../app/context';
 import { dueLabel, num, pct } from '../app/format';
 import { DOMAINS, DOMAIN_LABELS, type Domain } from '../lib/schema';
 import { cardPhase, type CardPhase, type CardState } from '../lib/state';
 import { isDue, recallNow } from '../lib/srs';
 import { normalize } from '../lib/match';
-import { formatDays } from '../lib/dates';
+import { formatDays, studyDay } from '../lib/dates';
 import { CardImage } from '../components/CardImage';
 import { AreaNav, Page } from '../components/Page';
 import { AxisStar, RecallAxis } from '../components/Plots';
@@ -33,11 +33,16 @@ export function Kartlar() {
   const [open, setOpen] = useState<string | null>(null);
 
   const query = useDeferredValue(q);
+  // Sıra kart ilk görüldüğünde belirlenir, sayfa açıkken değişmez: “Bir daha sorma” denen kart elin altından kaçmasın
+  const place = useRef(new Map<string, number>());
   const list = useMemo(() => {
     if (!data) return [];
     const nq = normalize(query);
+    const at = place.current;
     // Karadeliğe en yakın olan en üstte; öğrenilmemişler ve sorulmayanlar sonda
-    const rank = (s: CardState) => (s.suspended ? 3 : s.isNew ? 2 : recallNow(s, data.scheduler, now));
+    for (const s of data.states) {
+      if (!at.has(s.card.id)) at.set(s.card.id, s.suspended ? 3 : s.isNew ? 2 : recallNow(s, data.scheduler, now));
+    }
     return data.states
       .filter((s) => {
         if (filter === 'hepsi') return true;
@@ -50,13 +55,19 @@ export function Kartlar() {
         const c = s.card;
         return normalize([c.question, c.answer, c.context ?? '', c.tags.join(' ')].join(' ')).includes(nq);
       })
-      .map((s) => ({ s, r: rank(s) }))
-      .sort((a, b) => a.r - b.r || a.s.card.id.localeCompare(b.s.card.id))
-      .map(({ s }) => s);
-  }, [data, query, filter, now]);
+      .sort((a, b) => at.get(a.card.id)! - at.get(b.card.id)! || a.card.id.localeCompare(b.card.id));
+  }, [data, query, filter]);
   const shown = domain === 'hepsi' ? list : list.filter((s) => s.card.domain === domain);
 
   if (!data) return null;
+
+  const more = () => {
+    setLimit(limit + PAGE);
+    // Klavyeyle gezen, yeni gelen ilk karttan sürdürür
+    requestAnimationFrame(() =>
+      document.querySelectorAll<HTMLElement>('.catalog-head')[limit]?.focus({ preventScroll: true }),
+    );
+  };
 
   const areas = [
     { key: 'hepsi' as const, label: 'Bütün alanlar', extra: num(list.length) },
@@ -85,7 +96,7 @@ export function Kartlar() {
           <div className="filters">
             <input
               type="search"
-              placeholder="Soru, cevap ya da etiket ara"
+              placeholder="Soru, cevap ya da konu ara"
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
@@ -101,6 +112,9 @@ export function Kartlar() {
               ))}
             </select>
           </div>
+          <p className="sr-only" role="status">
+            {num(shown.length)} kart
+          </p>
           {shown.length === 0 ? (
             <p className="muted">Bu aramaya uyan kart yok. Başka bir sözcük dene ya da alanı “Bütün alanlar” yap.</p>
           ) : (
@@ -117,7 +131,7 @@ export function Kartlar() {
             </div>
           )}
           {shown.length > limit && (
-            <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => setLimit((l) => l + PAGE)}>
+            <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={more}>
               {num(Math.min(PAGE, shown.length - limit))} kart daha göster
             </button>
           )}
@@ -190,12 +204,6 @@ function CardRow({ s, now, open, onToggle }: { s: CardState; now: Date; open: bo
             {c.why}
           </p>
           <dl className="kv">
-            {c.tags.length > 0 && (
-              <>
-                <dt>Etiketler</dt>
-                <dd>{c.tags.join(', ')}</dd>
-              </>
-            )}
             {reading && (
               <>
                 <dt>Okuma</dt>
@@ -220,7 +228,10 @@ function CardRow({ s, now, open, onToggle }: { s: CardState; now: Date; open: bo
                 <dd>{pct(data && recallNow(s, data.scheduler, now))} hatırlama olasılığı</dd>
                 <dt>Sonraki</dt>
                 <dd>
-                  {dueLabel(s.fsrs.due, now)} ({s.fsrs.due.toLocaleDateString('tr-TR', { dateStyle: 'medium' })})
+                  {dueLabel(s.fsrs.due, now)}
+                  {/* Gece yarısından sonra çalışma günü henüz bitmemiştir: “yarın”ın tarihi bugünü gösterirdi */}
+                  {studyDay(s.fsrs.due) > studyDay(now) + 1 &&
+                    ` (${s.fsrs.due.toLocaleDateString('tr-TR', { dateStyle: 'medium' })})`}
                 </dd>
               </>
             )}

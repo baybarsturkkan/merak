@@ -7,3 +7,4 @@ dev-dist/
 veri/
 # npm run deneme: verinin geçici kopyası
 .deneme/
+.lab/

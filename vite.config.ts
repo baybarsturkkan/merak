@@ -1,14 +1,53 @@
-import { defineConfig } from 'vite';
+import { createHash } from 'node:crypto';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { veriPlugin } from './tools/veri-plugin.ts';
 
+/**
+ * İçerik güvenliği politikası: sayfaya bir yoldan yabancı betik sızsa da çalışmasın, token’ı başka bir adrese
+ * gönderemesin. GitHub Pages yanıt başlığı eklemeye izin vermediği için sayfanın içine, yalnızca derlemede yazılır.
+ */
+function securityPolicy(): Plugin {
+  return {
+    name: 'merak-csp',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        // Tarayıcı satır sonlarını \n sayar; Windows’ta derlenen sayfada da özet tutsun
+        const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
+          ([, code]) => `'sha256-${createHash('sha256').update(code.replaceAll('\r\n', '\n')).digest('base64')}'`,
+        );
+        const policy = [
+          "default-src 'none'",
+          ["script-src 'self'", ...inline].join(' '),
+          "style-src 'self'",
+          "img-src 'self' data: https://upload.wikimedia.org https://thumb.wikimedia.org",
+          "font-src 'self' data:",
+          "connect-src 'self' https://api.github.com",
+          "manifest-src 'self'",
+          "worker-src 'self'",
+          "base-uri 'none'",
+          "form-action 'none'",
+        ].join('; ');
+        const first = '<meta charset="UTF-8" />';
+        if (!html.includes(first)) throw new Error('index.html: karakter kümesi satırı bulunamadı, politika eklenemedi');
+        return html.replace(first, `${first}\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`);
+      },
+    },
+  };
+}
+
 // GitHub Pages adresi: https://<kullanıcı>.github.io/merak/
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/merak/' : '/',
+  // Cihazın saati derlemeden önceyi gösteriyorsa yanlıştır (context.tsx)
+  define: { __BUILT_AT__: String(Date.now()) },
   plugins: [
     react(),
     veriPlugin(),
+    securityPolicy(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon-180x180.png'],

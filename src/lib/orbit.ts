@@ -24,7 +24,9 @@ export const SECTOR = (Math.PI * 2) / SKY_ORDER.length;
 /** Gökada yarıçapına oranla halkalar */
 export const RING = {
   /** Az önce hatırlanan yıldızın yörüngesi */
-  outer: 0.8,
+  outer: 0.82,
+  /** Tekrar çizgisi: yıldızların çoğu %90–100 arasındadır, onlara geniş bir kuşak kalsın */
+  line: 0.6,
   /** Henüz öğrenilmemiş kartların toz kuşağı */
   dust: [0.885, 0.985],
   names: 1.07,
@@ -71,12 +73,27 @@ export function orbitLayout(cards: readonly Card[]): Map<string, Orbit> {
 
 /**
  * Hatırlama olasılığı → karadeliğe uzaklık. `core`: karadeliğin gökada yarıçapına oranı.
- * Olasılık düştükçe yıldız hızlanarak içeri kayar.
+ * Hedefin üstü dış kuşağa, altı çizgi ile karadelik arasına yayılır.
  */
-export function recallRadius(recall: number, core: number): number {
-  const x = Math.min(1, Math.max(0, (recall - 0.1) / 0.9));
+export function recallRadius(recall: number, core: number, target: number): number {
+  if (recall >= target) return RING.line + (RING.outer - RING.line) * Math.min(1, (recall - target) / (1 - target));
   const inner = core * 1.35;
-  return inner + (RING.outer - inner) * x ** 1.4;
+  const x = Math.max(0, (recall - 0.1) / (target - 0.1));
+  return inner + (RING.line - inner) * x ** 1.2;
+}
+
+/**
+ * Işımaların payı: aynı yere yıldız doldukça küçülür ki her nokta (her kart) tek başına seçilebilsin.
+ * `radii`: bir alanın birlikte duran yıldızları; uzun bir aradan sonra hepsi aynı yarıçapa yığılır.
+ */
+export function crowding(radii: readonly number[], R: number, flat: number): number {
+  if (radii.length < 2) return 1;
+  const sorted = [...radii].sort((a, b) => a - b);
+  const lo = sorted[Math.floor((sorted.length - 1) * 0.1)];
+  const hi = sorted[Math.ceil((sorted.length - 1) * 0.9)];
+  const half = Math.max(0.05, (hi - lo) / 2);
+  const area = SECTOR * (lo + hi) * half * R * R * flat;
+  return Math.min(1, Math.max(0.3, Math.sqrt(area / sorted.length) / 26));
 }
 
 /**
@@ -84,8 +101,8 @@ export function recallRadius(recall: number, core: number): number {
  * gelmeyen dışında durur.
  */
 export function starRadius(recall: number, due: boolean, spread: number, target: number, core: number): number {
-  const line = recallRadius(target, core);
-  const r = recallRadius(recall, core) + spread * 0.028;
+  const line = RING.line;
+  const r = recallRadius(recall, core, target) + spread * 0.028;
   return due ? Math.min(r, line - 0.022 - (spread + 1) * 0.006) : Math.max(r, line + 0.022 + (spread + 1) * 0.02);
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { derive, introducedToday, cardPhase } from '../src/lib/state';
+import { derive, futureEvents, introducedToday, cardPhase } from '../src/lib/state';
 import {
   buildSession,
   interleave,
@@ -14,15 +14,18 @@ import {
   State,
   TOUR,
 } from '../src/lib/srs';
-import { matchAnswer, normalize } from '../src/lib/match';
+import { answerBook, matchAnswer, normalize } from '../src/lib/match';
 import {
   activeDays,
   calibration,
   confidentErrors,
   answerTrail,
+  daysAway,
   dayStars,
   modelCheck,
   modelVerdict,
+  seenToday,
+  steadyRetention,
   streak,
   trueRetention,
   typicalSeconds,
@@ -185,6 +188,44 @@ describe('oturum', () => {
     expect(count('felsefe')).toBeGreaterThan(20);
   });
 
+  describe('verilen söz birikme varken de tutulur', () => {
+    const now = new Date(2026, 11, 1, 12);
+    const many = Array.from({ length: 60 }, (_, i) => card(`${domains[i % 4]}-${String(i + 1).padStart(4, '0')}`));
+    // Hepsi aylar önce öğrenilmiş ve çoktan unutulmaya yüz tutmuş
+    const old = many.map((c) => review(c.id, '2026-08-01T10:00:00Z', 3, { phase: 'ontest' }));
+    const minutesAgo = (m: number) => new Date(now.getTime() - m * 60_000).toISOString();
+    const tour = (events: Parameters<typeof derive>[1], at = now, limit = 10) => {
+      const d = derive(many, events);
+      return buildSession(d.states, { now: at, scheduler: d.scheduler, newRemaining: 0, domainCuriosity: {}, rng: mulberry32(1), limit }).map((x) => x.cardId);
+    };
+    const id = many[7].id;
+
+    it('az önce bilinemeyen kart sonraki turdadır, ama turun başında değil', () => {
+      const q = tour([...old, review(id, minutesAgo(3), 1)]);
+      expect(q).toHaveLength(10);
+      expect(q.indexOf(id)).toBeGreaterThanOrEqual(6);
+    });
+
+    it('dün bilinemeyip yarım kalan kart bugünkü turdadır', () => {
+      expect(tour([...old, review(id, minutesAgo(24 * 60), 1)])).toContain(id);
+    });
+
+    it('emin olunup yanılınan kart ertesi gün yoklanır', () => {
+      const events = [...old, review(id, minutesAgo(9), 1, { confidence: 3 }), review(id, minutesAgo(4), 3)];
+      expect(tour(events)).not.toContain(id);
+      expect(tour(events, new Date(2026, 11, 2, 12))).toContain(id);
+    });
+
+    it('bilinemeyen kart %100 hatırlanıyor görünmez', () => {
+      const d = derive(many, [...old, review(id, minutesAgo(1), 1)]);
+      const s = d.byId.get(id)!;
+      expect(recallNow(s, d.scheduler, now)).toBeLessThan(0.95);
+      expect(isDue(s, now)).toBe(true);
+      const fresh = derive(many, [...old, review(id, minutesAgo(1), 3)]);
+      expect(recallNow(fresh.byId.get(id)!, fresh.scheduler, now)).toBe(1);
+    });
+  });
+
   it('bilinemeyen kart sekiz kart sonra yeniden gelir; ara kalmadıysa sonraki oturuma kalır', () => {
     const q = Array.from({ length: 12 }, (_, i) => i);
     expect(requeue(q, 0, 0).indexOf(0, 1)).toBe(9);
@@ -324,6 +365,14 @@ describe('vade, geri alma ve zorluk', () => {
   });
 });
 
+describe('gelecek tarihli kayıtlar', () => {
+  it('saati ileri cihazın kaydı ayrılır, saat dilimi farkı ayrılmaz', () => {
+    const now = Date.parse('2026-12-24T20:00:00Z');
+    const events = [review('a', '2026-12-24T19:00:00.000Z', 3), review('a', '2026-12-25T09:00:00.000Z', 3), review('a', '2030-01-01T09:00:00.000Z', 3)];
+    expect(futureEvents(events, now).map((e) => e.ts.slice(0, 4))).toEqual(['2030']);
+  });
+});
+
 describe('cevap eşleştirme', () => {
   it('Türkçe büyük/küçük harf ve aksanları katlar', () => {
     expect(normalize('İSTANBUL')).toBe('istanbul');
@@ -361,6 +410,146 @@ describe('cevap eşleştirme', () => {
     expect(matchAnswer('II. Mehmet', 'II. Mehmed')).toBe('yakin');
     expect(matchAnswer('İkinci Dünya Savasi', 'İkinci Dünya Savaşı')).toBe('tam');
     expect(matchAnswer('Ikinci Dunya Savsi', 'İkinci Dünya Savaşı')).toBe('yakin');
+  });
+
+  it('birbirine benzeyen ama başka anlama gelen cevapları ayırır', () => {
+    expect(matchAnswer('Dolaysız vergi', 'Dolaylı vergi', ['dolaylı'])).toBe('farkli');
+    expect(matchAnswer('bağlantılı ülkeler', 'Bağlantısız ülkeler')).toBe('farkli');
+    expect(matchAnswer('Lozan Antlaşması', 'Roma', ['Roma Antlaşması'])).toBe('farkli');
+    expect(matchAnswer('Roma Antlaşması', 'Lozan Antlaşması')).toBe('farkli');
+    expect(matchAnswer('on beş', '5', ['beş'])).toBe('farkli');
+    expect(matchAnswer('sekiz milyar', '8', ['sekiz'])).toBe('farkli');
+    expect(matchAnswer('dört', '14', ['on dört'])).toBe('farkli');
+    expect(matchAnswer('MS 44', 'MÖ 44')).toBe('farkli');
+    expect(matchAnswer('simetrik şifreleme', 'Asimetrik şifreleme')).toBe('farkli');
+    expect(matchAnswer('0 Rh+', '0 Rh negatif', ['0 negatif'])).toBe('farkli');
+    expect(matchAnswer('0+', '0 Rh negatif', ['0 negatif'])).toBe('farkli');
+    expect(matchAnswer('A negatif', '0 Rh negatif', ['0 negatif', 'O negatif'])).toBe('farkli');
+    expect(matchAnswer('8 saat', '8 dakika', ['8'])).toBe('farkli');
+    expect(matchAnswer('8 dakika 20 saniye', '8 dakika', ['8'])).toBe('yakin');
+    expect(matchAnswer('Wrigth kardeşler', 'Wright kardeşler')).toBe('yakin');
+    expect(matchAnswer('0 Rh-', '0 Rh negatif')).toBe('tam');
+    expect(matchAnswer('0 Rh−', '0 Rh negatif')).toBe('tam');
+    expect(matchAnswer('46 kromozom', '46')).toBe('yakin');
+    expect(matchAnswer('yaklaşık 14', '14')).toBe('yakin');
+    expect(matchAnswer('29 Mayıs 1453', '1453')).toBe('yakin');
+    expect(matchAnswer('yurtiçi hasıla', 'Yurt içi hasıla')).toBe('yakin');
+    // Yazım hatası, ek ve yazım farkı yakın kalır
+    expect(matchAnswer('M.Ö. 44', 'MÖ 44')).toBe('tam');
+    expect(matchAnswer('Sümerliler', 'Sümerler')).toBe('yakin');
+    expect(matchAnswer('Leonardo de Vinci', 'Leonardo da Vinci')).toBe('yakin');
+    expect(matchAnswer('Göbekli Tepe', 'Göbeklitepe')).toBe('yakin');
+    expect(matchAnswer('beş ülke', '5', ['beş'])).toBe('yakin');
+    expect(matchAnswer('Dolaylı vergı', 'Dolaylı vergi')).toBe('tam');
+    expect(matchAnswer('Yüzyıl Savaşları', 'Yüz Yıl Savaşları')).toBe('yakin');
+    expect(matchAnswer('Yüz Yıl Savaşları', 'Yüzyıl Savaşları')).toBe('yakin');
+    expect(matchAnswer('Teizm', 'Ateizm')).toBe('farkli');
+    expect(matchAnswer('hipotansiyon', 'Hipertansiyon')).toBe('farkli');
+    expect(matchAnswer('Empresyonizm', 'Ekspresyonizm')).toBe('farkli');
+    expect(matchAnswer('mikroekonomi', 'Makroekonomi')).toBe('farkli');
+  });
+
+  it('kesmesiz yazılan eki tanır, ad türeten eki ve benzer kelimeyi ek saymaz', () => {
+    const near: Array<[string, string]> = [
+      ['romada', 'Roma'],
+      ['romadadır', 'Roma'],
+      ['ingilterede', 'İngiltere'],
+      ['Işık hızıdır', 'Işık hızı'],
+      ['istanbul boğazında', 'İstanbul Boğazı'],
+      ['1453te', '1453'],
+      ['romanın başkenti', 'Roma'],
+    ];
+    for (const [typed, answer] of near) expect([typed, matchAnswer(typed, answer)]).toEqual([typed, 'yakin']);
+    const far: Array<[string, string, string[]?]> = [
+      ['Romalı', 'Roma'],
+      ['Romanya', 'Roma'],
+      ['Nijerya', 'Nijer'],
+      ['Almanya', 'Alman'],
+      ['Adana', 'Ada'],
+      ['altına', '6', ['altı']],
+      ['beste', '5', ['beş']],
+      ['dolaylıdır', 'Dolaysız'],
+    ];
+    for (const [typed, answer, accept] of far) expect([typed, matchAnswer(typed, answer, accept)]).toEqual([typed, 'farkli']);
+    // Ek almış olsa da destedeki başka bir cevap doğru sayılmaz
+    expect(matchAnswer('Kanuni', 'Kanun', [], answerBook([{ answer: 'Kanuni' }]))).toBe('farkli');
+  });
+
+  it('kısa adda tek ünsüz başka bir addır; kayan parmak ve benzer ses yazım hatasıdır', () => {
+    for (const [typed, answer] of [
+      ['Likyalılar', 'Lidyalılar'],
+      ['Likya', 'Lidya'],
+      ['İzlanda', 'İrlanda'],
+      ['Malta', 'Yalta'],
+      ['Gambiya', 'Zambiya'],
+    ]) {
+      expect([typed, matchAnswer(typed, answer)]).toEqual([typed, 'farkli']);
+    }
+    for (const [typed, answer] of [
+      ['Pikasso', 'Picasso'],
+      ['Orvell', 'Orwell'],
+      ['Kamus', 'Camus'],
+      ['Moskava', 'Moskova'],
+      ['Lidta', 'Lidya'],
+      ['Lidyaa', 'Lidya'],
+      ['Liday', 'Lidya'],
+    ]) {
+      expect([typed, matchAnswer(typed, answer)]).toEqual([typed, 'yakin']);
+    }
+  });
+
+  it('kan grubunun işareti ayrı ya da ayraçla yazılabilir; “46 çift” 46 değildir', () => {
+    for (const typed of ['0 Rh (-)', '0 Rh(−)', '0 Rh −', '0 Rh -']) expect(matchAnswer(typed, '0 Rh negatif')).toBe('tam');
+    expect(matchAnswer('0 (-)', '0 Rh negatif', ['0 negatif'])).toBe('tam');
+    for (const typed of ['0 Rh (+)', '0 Rh +', 'A Rh (-)', 'AB (-)']) {
+      expect(matchAnswer(typed, '0 Rh negatif', ['0 negatif'])).toBe('farkli');
+    }
+    expect(matchAnswer('46 çift', '46', ['23 çift'])).toBe('farkli');
+    expect(matchAnswer('23 çift kromozom', '46', ['23 çift'])).toBe('yakin');
+  });
+
+  it('ondalık virgülü yutmaz, binlik ayırıcıyı yazım sayar', () => {
+    expect(matchAnswer('138 milyar yıl', '13,8 milyar yıl')).toBe('farkli');
+    expect(matchAnswer('15', '1,5')).toBe('farkli');
+    expect(matchAnswer('3,14', '314')).toBe('farkli');
+    expect(matchAnswer('13.8 milyar yıl', '13,8 milyar yıl')).toBe('tam');
+    expect(matchAnswer('13,8 milyar', '13,8 milyar yıl')).toBe('yakin');
+    for (const typed of ['3000', '3.000', '3 000', '3,000']) expect(matchAnswer(typed, '3.000')).toBe('tam');
+    expect(matchAnswer('300000 km/s', 'yaklaşık 300.000 km/s')).toBe('yakin');
+    expect(matchAnswer('19 14', '1914')).toBe('farkli');
+    expect(matchAnswer('29.05.1453', '29 Mayıs 1453')).toBe('tam');
+    expect(matchAnswer('29/5/1453', '29 Mayıs 1453')).toBe('tam');
+    expect(matchAnswer('29.03.1453', '29 Mayıs 1453', ['1453'])).toBe('farkli');
+  });
+
+  it('çağın her yazımını tanır, yanlış çağı ayırır, yazılmamış çağı yanlış saymaz', () => {
+    for (const typed of ['İÖ 399', 'İ.Ö. 399', 'M.Ö.399', 'milattan önce 399', 'İsa’dan önce 399']) {
+      expect(matchAnswer(typed, 'MÖ 399')).toBe('tam');
+    }
+    expect(matchAnswer('399 MÖ', 'MÖ 399')).toBe('yakin');
+    expect(matchAnswer('399', 'MÖ 399')).toBe('yakin');
+    expect(matchAnswer('MS 399', 'MÖ 399')).toBe('farkli');
+    expect(matchAnswer('MÖ 79', 'MS 79', ['79'])).toBe('farkli');
+    expect(matchAnswer('MÖ 1453', '1453')).toBe('farkli');
+    expect(matchAnswer('79', 'MS 79')).toBe('yakin');
+  });
+
+  it('destedeki başka bir cevabı yazım hatası saymaz', () => {
+    const book = answerBook([
+      { answer: 'Claude Monet', accept: ['Monet'] },
+      { answer: 'Édouard Manet', accept: ['Manet'] },
+      { answer: 'Van Gölü', accept: ['Van'] },
+      { answer: 'Vincent van Gogh', accept: ['van Gogh'] },
+      { answer: 'Hangisi', options: ['Deizm', 'Teizm'] },
+    ]);
+    const monet = (typed: string) => matchAnswer(typed, 'Claude Monet', ['Monet'], book);
+    expect(monet('Manet')).toBe('farkli');
+    expect(monet('Claude Manet')).toBe('farkli');
+    expect(monet('Monett')).toBe('yakin');
+    expect(monet('monet')).toBe('tam');
+    expect(matchAnswer('van gogh', 'Van Gölü', ['Van'], book)).toBe('farkli');
+    expect(matchAnswer('van gölü sanırım', 'Van Gölü', ['Van'], book)).toBe('yakin');
+    expect(matchAnswer('Teizm', 'Deizm', [], book)).toBe('farkli');
   });
 });
 
@@ -462,6 +651,36 @@ describe('istatistik', () => {
     expect(streak([review('a', at(16), 3), review('a', at(17), 3), review('a', at(19), 3)], now)).toBe(3);
     expect(streak([review('a', at(16), 3), review('a', at(19), 3)], now)).toBe(1);
     expect(activeDays([review('a', at(16), 3), review('a', at(16), 3), review('a', at(19), 3)], now)).toBe(2);
+  });
+
+  it('uzun aradan dönülen gün boyunca ara aynı kalır; bugün görülen kartlar bir kez sayılır', () => {
+    const at = (day: number, h: number) => new Date(2026, 9, day, h).toISOString();
+    const old = [review('a', at(1, 10), 3), review('b', at(1, 11), 3)];
+    const now = new Date(2026, 9, 21, 12);
+    expect(daysAway(old, now)).toBe(20);
+    // Turun ortasında da 20: ilk cevapla sıfırlansa ana düğme kısa turdan uzuna atlardı
+    const back = [...old, review('a', at(21, 9), 1), review('a', at(21, 10), 3), review('b', at(21, 11), 3)];
+    expect(daysAway(back, now)).toBe(20);
+    expect(seenToday(back, now)).toBe(2);
+    // Gece yarısından sonra hâlâ aynı çalışma günü, sabah yeni gün
+    expect(daysAway(back, new Date(2026, 9, 22, 2))).toBe(20);
+    expect(daysAway(back, new Date(2026, 9, 22, 9))).toBe(1);
+    expect(seenToday(back, new Date(2026, 9, 22, 9))).toBe(0);
+    // Hiç geçmişi olmayan ya da ilk günündeki kişi ara vermiş sayılmaz
+    expect(daysAway([], now)).toBe(0);
+    expect(daysAway([review('a', at(21, 9), 3)], now)).toBe(0);
+  });
+
+  it('tek cümlelik oran, son ayda az deneme varsa bütün geçmişten gelir', () => {
+    const now = new Date(2026, 9, 28, 12);
+    const at = (daysAgo: number, h = 10) => new Date(2026, 9, 28 - daysAgo, h).toISOString();
+    // İlk görüş sayılmasın diye her kartın önce bir ön testi var; geçen yıl 40 denemede 36 doğru
+    const first = Array.from({ length: 40 }, (_, i) => review(`k${i}`, at(300), 3, { phase: 'ontest' }));
+    const year = Array.from({ length: 40 }, (_, i) => review(`k${i}`, at(200), i < 36 ? 3 : 1));
+    const few = Array.from({ length: 4 }, (_, i) => review(`k${i}`, at(1), i < 2 ? 3 : 1));
+    expect(steadyRetention([...first, ...year, ...few], now)).toMatchObject({ n: 44, success: 38 });
+    const many = Array.from({ length: 20 }, (_, i) => review(`k${i}`, at(1), i < 10 ? 3 : 1));
+    expect(steadyRetention([...first, ...year, ...many], now)).toMatchObject({ n: 20, success: 10 });
   });
 
   it('gün çizelgesinde kart günde bir kez, ilk denemesiyle sayılır', () => {
