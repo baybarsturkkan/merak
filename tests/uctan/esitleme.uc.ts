@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { answerNew, device, fault, makeRepo, realErrors, repoDir, reviews, unique, until } from './yardim';
+import { answerNew, device, fault, makeRepo, realErrors, repoDir, reviews, settle, unique, until } from './yardim';
 
 describe('eşitleme', () => {
   it('çevrimdışı verilen cevaplar, uygulama çevrimdışı kapatılıp açılsa da kaybolmaz', async () => {
@@ -21,6 +21,22 @@ describe('eşitleme', () => {
     await page.reload();
     await until('iki cevap', () => reviews('cevrimdisi').length === 2);
     expect(unique('cevrimdisi')).toBe(true);
+  });
+
+  it('cevap birkaç saniyede gider; gidemeden kapanan sekmenin cevabı sonraki açılışta gider', async () => {
+    await makeRepo('kapanan-sekme');
+    const { browser, page } = await device('kapanan-sekme', 'bilgisayar');
+    await page.goto('#/calis');
+    await answerNew(page);
+    await until('ilk cevap', () => reviews('kapanan-sekme').length === 1, 5000);
+    await answerNew(page);
+    await settle();
+    await page.close();
+    const again = await browser.newPage();
+    await again.goto('');
+    await until('ikinci cevap', () => reviews('kapanan-sekme').length === 2);
+    expect(unique('kapanan-sekme')).toBe(true);
+    expect(realErrors(again)).toEqual([]);
   });
 
   it('yazıldığı hâlde yanıtı kaybolan kayıt ikinci kez yazılmaz', async () => {

@@ -51,7 +51,8 @@ const Ctx = createContext<AppState | null>(null);
 const EMPTY: Snapshot = { cards: [], events: [], guides: [], problems: [] };
 const IDLE: SyncStatus = { state: 'hazir', pending: 0 };
 const noSubscribe = () => () => {};
-const PUSH_DELAY_MS = 15_000;
+/** Son kayıttan gönderime kadar. Kapanan sekme gönderim yapamaz; süre uzarsa cevap sonraki açılışa kadar o cihazda kalır. */
+const PUSH_DELAY_MS = 2_000;
 
 function useNow(intervalMs: number): Date {
   const [now, setNow] = useState(() => new Date());
@@ -174,7 +175,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('beforeunload', ask);
   }, [atRisk]);
 
-  // Kayıtlar biriktirilip gönderilir: 5 olunca hemen, değilse son kayıttan 15 sn sonra
+  // Art arda gelen kayıtlar birlikte gönderilir: 5 olunca hemen, değilse son kayıttan iki saniye sonra
   const pushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(pushTimer.current), [engine]);
   const record = useCallback((e: EventInput) => {
